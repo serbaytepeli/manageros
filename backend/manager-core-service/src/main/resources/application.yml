@@ -1,0 +1,102 @@
+# ManagerOS Core Service — base configuration.
+# Secrets have NO defaults here: the service refuses to start unless they are provided
+# (via environment variables or the dev profile's clearly marked local-only values).
+spring:
+  application:
+    name: manager-core-service
+  datasource:
+    url: ${MANAGEROS_DB_URL:jdbc:postgresql://localhost:5432/manageros}
+    username: ${MANAGEROS_DB_USERNAME:manageros}
+    password: ${MANAGEROS_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${MANAGEROS_DB_POOL_SIZE:15}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+      fail-on-null-for-primitives: false
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    max-swallow-size: 12MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+springdoc:
+  api-docs:
+    enabled: ${MANAGEROS_API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${MANAGEROS_API_DOCS_ENABLED:true}
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN
+
+manageros:
+  max-json-body-bytes: ${MANAGEROS_MAX_JSON_BODY_BYTES:262144}
+  cors:
+    allowed-origins: ${MANAGEROS_CORS_ALLOWED_ORIGINS:}
+  api-docs:
+    public: ${MANAGEROS_API_DOCS_PUBLIC:false}
+  security:
+    auth:
+      jwt-secret: ${MANAGEROS_JWT_SECRET}
+      issuer: manageros-core
+      access-token-ttl: ${MANAGEROS_ACCESS_TOKEN_TTL:PT15M}
+      refresh-token-ttl: ${MANAGEROS_REFRESH_TOKEN_TTL:P30D}
+      session-ttl: ${MANAGEROS_SESSION_TTL:P90D}
+      max-login-attempts: 5
+      login-attempt-window: PT15M
+    encryption:
+      active-key-id: ${MANAGEROS_ENCRYPTION_ACTIVE_KEY_ID:k1}
+      keys:
+        k1: ${MANAGEROS_ENCRYPTION_KEY}
+  ai:
+    service-url: ${MANAGEROS_AI_SERVICE_URL:http://localhost:8081}
+    internal-secret: ${MANAGEROS_INTERNAL_SECRET}
+    connect-timeout: PT3S
+    read-timeout: ${MANAGEROS_AI_READ_TIMEOUT:PT90S}
+    max-retries: 1
+    daily-request-limit-per-user: ${MANAGEROS_AI_DAILY_LIMIT:200}
+    max-capture-chars: 6000
+    max-audio-bytes: 10485760
+  retention:
+    enabled: true
+    cron: "0 15 3 * * *"

@@ -1,0 +1,4 @@
+rootProject.name = 'manageros-backend'
+
+include 'manager-core-service'
+include 'manager-ai-service'

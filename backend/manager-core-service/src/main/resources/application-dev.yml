@@ -1,0 +1,24 @@
+# LOCAL DEVELOPMENT ONLY. These values are public and must never be used in any shared or production
+# environment. Activate with SPRING_PROFILES_ACTIVE=dev.
+spring:
+  datasource:
+    password: ${MANAGEROS_DB_PASSWORD:manageros-dev-password}
+
+logging:
+  level:
+    com.manageros: DEBUG
+
+manageros:
+  api-docs:
+    public: true
+  security:
+    auth:
+      jwt-secret: ${MANAGEROS_JWT_SECRET:dev-only-jwt-secret-change-me-0123456789abcdef}
+    encryption:
+      keys:
+        # 32 zero-ish bytes, base64. DEV ONLY.
+        k1: ${MANAGEROS_ENCRYPTION_KEY:ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXRlcyE=}
+  ai:
+    internal-secret: ${MANAGEROS_INTERNAL_SECRET:dev-only-internal-secret-0123456789abcdef}
+  demo:
+    password: ${MANAGEROS_DEMO_PASSWORD:Demo-Password-123}

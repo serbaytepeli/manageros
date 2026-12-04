@@ -1,0 +1,77 @@
+# Local stack for development and on-device testing.
+# Secrets come from .env (create it with scripts/setup-env.sh); nothing here is a usable secret.
+# Only the core API is published. The AI service and Postgres stay on the private network.
+name: manageros
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: manageros
+      POSTGRES_USER: manageros
+      POSTGRES_PASSWORD: ${MANAGEROS_DB_PASSWORD:?run scripts/setup-env.sh to create .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manageros -d manageros"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Bound to loopback only, for local tools such as psql.
+    ports:
+      - "127.0.0.1:${MANAGEROS_DB_HOST_PORT:-5432}:5432"
+
+  ai:
+    build:
+      context: ./backend
+      dockerfile: manager-ai-service/Dockerfile
+    image: manageros/manager-ai-service:local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      MANAGEROS_INTERNAL_SECRET: ${MANAGEROS_INTERNAL_SECRET:?missing}
+      MANAGEROS_AI_PROVIDER: ${MANAGEROS_AI_PROVIDER:-deterministic}
+      MANAGEROS_AI_ALLOW_SIMULATED: ${MANAGEROS_AI_ALLOW_SIMULATED:-false}
+      MANAGEROS_SPEECH_PROVIDER: ${MANAGEROS_SPEECH_PROVIDER:-none}
+      MANAGEROS_ANTHROPIC_API_KEY: ${MANAGEROS_ANTHROPIC_API_KEY:-}
+      MANAGEROS_ANTHROPIC_MODEL: ${MANAGEROS_ANTHROPIC_MODEL:-claude-opus-5-5}
+      MANAGEROS_OPENAI_API_KEY: ${MANAGEROS_OPENAI_API_KEY:-}
+    networks: [backend]
+    # No published port: reachable only by the core service.
+
+  core:
+    build:
+      context: ./backend
+      dockerfile: manager-core-service/Dockerfile
+    image: manageros/manager-core-service:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: ${MANAGEROS_CORE_PROFILES:-prod}
+      MANAGEROS_DB_URL: jdbc:postgresql://postgres:5432/manageros
+      MANAGEROS_DB_USERNAME: manageros
+      MANAGEROS_DB_PASSWORD: ${MANAGEROS_DB_PASSWORD:?missing}
+      MANAGEROS_JWT_SECRET: ${MANAGEROS_JWT_SECRET:?missing}
+      MANAGEROS_ENCRYPTION_KEY: ${MANAGEROS_ENCRYPTION_KEY:?missing}
+      MANAGEROS_INTERNAL_SECRET: ${MANAGEROS_INTERNAL_SECRET:?missing}
+      MANAGEROS_AI_SERVICE_URL: http://ai:8081
+      MANAGEROS_DEMO_PASSWORD: ${MANAGEROS_DEMO_PASSWORD:-}
+      MANAGEROS_API_DOCS_ENABLED: ${MANAGEROS_API_DOCS_ENABLED:-false}
+      MANAGEROS_API_DOCS_PUBLIC: ${MANAGEROS_API_DOCS_PUBLIC:-false}
+    networks: [backend]
+    # Published on all interfaces so a physical iPhone on the same Wi-Fi can reach the Mac.
+    # Set MANAGEROS_CORE_BIND=127.0.0.1 in .env to keep it local to the Mac.
+    ports:
+      - "${MANAGEROS_CORE_BIND:-0.0.0.0}:${MANAGEROS_CORE_PORT:-8080}:8080"
+
+networks:
+  backend:
+
+volumes:
+  pgdata:

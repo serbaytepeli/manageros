@@ -1,0 +1,14 @@
+{
+  "subject": {"alias": "EMPLOYEE_A", "role": "DEVELOPER", "seniority": "SENIOR"},
+  "observations": [
+    {"ref": "O1", "date": "2026-01-10", "sentiment": "POSITIVE", "title": "Led the incident review", "text": "EMPLOYEE_A led the incident review calmly.", "competencies": ["Leadership", "Communication"], "businessImpact": "Recovery time halved"},
+    {"ref": "O2", "date": "2026-02-02", "sentiment": "NEGATIVE", "title": "Missed the API review deadline", "text": "The API review was delivered three days late.", "competencies": ["Time Management"], "project": "PAY-12"},
+    {"ref": "O3", "date": "2026-02-20", "sentiment": "NEUTRAL", "title": "Shared design notes", "text": "Shared notes [X9] with the team.", "competencies": []}
+  ],
+  "meetingNotes": [{"ref": "M1", "date": "2026-02-05", "title": "1:1", "notes": "Discussed workload"}],
+  "openFollowUps": [{"ref": "F1", "title": "Agree on review checklist", "status": "OPEN", "priority": "HIGH", "dueDate": "2026-03-20"}],
+  "coverage": {"totalObservations": 3, "sentimentDistribution": {"POSITIVE": 1, "NEGATIVE": 1, "NEUTRAL": 1},
+    "monthlyDistribution": [{"month": "2026-01", "count": 1}, {"month": "2026-02", "count": 2}], "mostRecentObservation": "2026-02-20",
+    "warnings": ["INSUFFICIENT_DATA", "UNCOVERED_COMPETENCIES"], "uncoveredCompetencies": ["Testing", "Security Awareness"]},
+  "competencyCatalog": ["Leadership", "Communication", "Time Management", "Testing", "Security Awareness"]
+}

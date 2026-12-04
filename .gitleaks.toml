@@ -1,0 +1,18 @@
+# Gitleaks configuration: default rules plus allowlisting of the documented, public dev-only placeholders.
+title = "ManagerOS gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public development-only placeholders and test fixtures"
+regexes = [
+  '''dev-only-[a-z-]*-0123456789abcdef''',
+  '''ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXRlcyE=''',
+  '''Demo-Password-123''',
+  '''test-internal-secret-0123456789abcdef-xyz''',
+]
+paths = [
+  '''mobile/package-lock\.json''',
+  '''\.env\.example''',
+]

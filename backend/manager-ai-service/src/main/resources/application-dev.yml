@@ -1,0 +1,11 @@
+# Development defaults only. Never use these values outside a local machine.
+manageros:
+  ai:
+    internal-secret: ${MANAGEROS_INTERNAL_SECRET:dev-only-internal-secret-0123456789abcdef}
+    speech-provider: ${MANAGEROS_SPEECH_PROVIDER:simulated}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

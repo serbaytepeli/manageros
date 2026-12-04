@@ -1,0 +1,5 @@
+{
+  "achievements": [{"ref": "A1", "title": "Platform migration", "date": "2026-02-15", "result": "Outages down 70%", "managerContribution": "Secured budget and aligned stakeholders",
+    "impactCategories": ["Risk Reduction"], "metrics": [{"name": "Outages", "value": "-70", "unit": "%"}], "teamMembers": []}],
+  "strategicIdeas": [{"ref": "S1", "title": "Self-service reporting", "status": "PLANNED", "timeHorizon": "ONE_YEAR", "tags": []}]
+}
