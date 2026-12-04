@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build context: ./backend   (docker build -f backend/manager-ai-service/Dockerfile backend)
-FROM eclipse-temurin:24-jdk-noble AS build
+FROM eclipse-temurin:21-jdk-noble AS build
 WORKDIR /workspace
 COPY gradlew settings.gradle build.gradle gradle.properties ./
 COPY gradle gradle

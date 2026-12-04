@@ -76,7 +76,7 @@ keeps it under the manager's control.
 - CI runs Trivy (filesystem: vulnerabilities, secrets and misconfiguration; container images:
   vulnerabilities) and fails on HIGH/CRITICAL findings. It also runs `npm audit --omit=dev --audit-level=high`
   and CodeQL for Java and TypeScript.
-- Runtime images are Alpine JRE 21, run as a non-root user, upgrade OS packages at build time and include
+- Runtime images are Alpine JRE 25 (LTS; code is compiled for Java 21), run as a non-root user, upgrade OS packages at build time and include
   healthchecks.
 
 ## Reporting a vulnerability

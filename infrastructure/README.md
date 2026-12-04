@@ -7,7 +7,7 @@ ManagerOS runs locally with Docker Compose. Nothing here provisions cloud or pai
 | File | Purpose |
 |---|---|
 | [`../docker-compose.yml`](../docker-compose.yml) | Local stack: `postgres`, `ai`, `core`. It lives in the repository root so `docker compose` works without `-f`. |
-| [`../backend/manager-core-service/Dockerfile`](../backend/manager-core-service/Dockerfile) | Multi-stage build (Gradle on JDK 21) → Alpine JRE 21, non-root user, OS package upgrade, healthcheck |
+| [`../backend/manager-core-service/Dockerfile`](../backend/manager-core-service/Dockerfile) | Multi-stage build (Gradle on JDK 21, matching the toolchain) → Alpine JRE 25 (LTS), non-root user, OS package upgrade, healthcheck |
 | [`../backend/manager-ai-service/Dockerfile`](../backend/manager-ai-service/Dockerfile) | Same pattern for the AI service |
 | [`../.env.example`](../.env.example) | All configuration variables (placeholders only) |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | CI pipeline and the required `CI gate` job |
