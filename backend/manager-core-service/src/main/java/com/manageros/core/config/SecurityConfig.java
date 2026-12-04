@@ -1,6 +1,6 @@
 package com.manageros.core.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.core.auth.SessionAuthenticationConverter;
 import com.manageros.core.auth.TokenService;
 import com.manageros.core.common.error.GlobalExceptionHandler;

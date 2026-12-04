@@ -2,7 +2,7 @@ package com.manageros.core.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -23,12 +23,12 @@ class WorkflowIT extends IntegrationTestBase {
                 "dueDate", LocalDate.now().plusDays(2).toString());
         JsonNode first = call(post("/api/v1/follow-ups", s, body).header("Idempotency-Key", "key-1"), 201);
         JsonNode second = call(post("/api/v1/follow-ups", s, body).header("Idempotency-Key", "key-1"), 201);
-        assertThat(second.path("id").asText()).isEqualTo(first.path("id").asText());
+        assertThat(second.path("id").asString()).isEqualTo(first.path("id").asString());
         assertThat(jdbc.queryForObject("select count(*) from follow_ups where owner_id = ?", Integer.class, s.userId())).isEqualTo(1);
 
         JsonNode conflict = call(post("/api/v1/follow-ups", s, Map.of("title", "Başka", "priority", "NORMAL"))
                 .header("Idempotency-Key", "key-1"), 409);
-        assertThat(conflict.path("code").asText()).isEqualTo("idempotency-key-reused");
+        assertThat(conflict.path("code").asString()).isEqualTo("idempotency-key-reused");
     }
 
     @Test
@@ -36,32 +36,32 @@ class WorkflowIT extends IntegrationTestBase {
         Session s = register();
         JsonNode fu = call(post("/api/v1/follow-ups", s, Map.of("title", "Gecikmiş iş", "priority", "NORMAL",
                 "dueDate", LocalDate.now().minusDays(1).toString())), 201);
-        String id = fu.path("id").asText();
+        String id = fu.path("id").asString();
         assertThat(fu.path("overdue").asBoolean()).isTrue();
         assertThat(call(get("/api/v1/follow-ups?view=OVERDUE", s), 200).toString()).contains(id);
 
         JsonNode stale = call(post("/api/v1/follow-ups/" + id + "/complete", s, Map.of("version", 99)), 409);
-        assertThat(stale.path("code").asText()).isNotBlank();
+        assertThat(stale.path("code").asString()).isNotBlank();
 
         JsonNode done = call(post("/api/v1/follow-ups/" + id + "/complete", s,
                 Map.of("completionNotes", "Tamam", "version", fu.path("version").asLong())), 200);
-        assertThat(done.path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(done.path("status").asString()).isEqualTo("COMPLETED");
         assertThat(done.path("overdue").asBoolean()).isFalse();
         assertThat(call(get("/api/v1/follow-ups?view=OVERDUE", s), 200).toString()).doesNotContain(id);
 
         JsonNode reopened = call(post("/api/v1/follow-ups/" + id + "/reopen", s, Map.of("version", done.path("version").asLong())), 200);
-        assertThat(reopened.path("status").asText()).isEqualTo("OPEN");
+        assertThat(reopened.path("status").asString()).isEqualTo("OPEN");
     }
 
     @Test
     void agendaItemsCarryForwardToNextWeek() throws Exception {
         Session s = register();
         JsonNode categories = call(get("/api/v1/agenda/categories", s), 200);
-        String categoryId = categories.get(0).path("id").asText();
+        String categoryId = categories.get(0).path("id").asString();
         LocalDate lastWeek = LocalDate.now().minusDays(7);
         JsonNode item = call(post("/api/v1/agenda/items", s, Map.of("categoryId", categoryId, "title", "Kapasite riski",
                 "priority", "CRITICAL", "status", "AT_RISK", "relevantDate", lastWeek.toString())), 201);
-        JsonNode carried = call(post("/api/v1/agenda/carry-forward", s, Map.of("itemIds", List.of(item.path("id").asText()),
+        JsonNode carried = call(post("/api/v1/agenda/carry-forward", s, Map.of("itemIds", List.of(item.path("id").asString()),
                 "targetDate", LocalDate.now().toString())), 201);
         assertThat(carried.toString()).contains("Kapasite riski");
         JsonNode thisWeek = call(get("/api/v1/agenda/items?from=" + LocalDate.now().minusDays(1) + "&to=" + LocalDate.now().plusDays(1), s), 200);
@@ -80,7 +80,7 @@ class WorkflowIT extends IntegrationTestBase {
                  "usage":{"provider":"deterministic","model":"rules","simulated":true},"promptVersion":"t@v1"}""");
         JsonNode rejected = call(post("/api/v1/reports/generate", s, Map.of("reportType", "ONE_TO_ONE_PREP",
                 "teamMemberId", member, "language", "tr")), 502);
-        assertThat(rejected.path("code").asText()).isEqualTo("ai-invalid-reference");
+        assertThat(rejected.path("code").asString()).isEqualTo("ai-invalid-reference");
 
         String sent = AI_REQUESTS.stream().filter(r -> r.getPath().equals("/internal/v1/reports/generate"))
                 .findFirst().orElseThrow().getBody().readUtf8();

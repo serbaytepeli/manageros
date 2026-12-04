@@ -1,8 +1,8 @@
 package com.manageros.core.ai;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.core.common.error.ApiException;
 import com.manageros.core.common.error.ServiceUnavailableException;
 import java.net.SocketTimeoutException;
@@ -67,7 +67,7 @@ public class AiServiceClient {
         byte[] payload;
         try {
             payload = body == null ? new byte[0] : mapper.writeValueAsBytes(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
         // Generation calls are retried only on connection failures (request never reached the service),
@@ -121,14 +121,14 @@ public class AiServiceClient {
         try {
             JsonNode node = mapper.readTree(body);
             if (node != null && node.hasNonNull("code")) {
-                code = node.get("code").asText();
+                code = node.get("code").asString();
             }
         } catch (Exception ignored) {
             // body is not JSON; keep generic code
         }
         return switch (status.value()) {
             case 422 -> new ApiException(HttpStatus.BAD_GATEWAY, code, "The AI provider returned an invalid response");
-            case 413 -> new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, code, "The request is too large for AI processing");
+            case 413 -> new ApiException(HttpStatus.CONTENT_TOO_LARGE, code, "The request is too large for AI processing");
             case 400 -> new ApiException(HttpStatus.BAD_REQUEST, code, "The AI request was rejected");
             case 504 -> new ApiException(HttpStatus.GATEWAY_TIMEOUT, code, "The AI provider did not respond in time");
             case 401, 403 -> new ServiceUnavailableException("ai-misconfigured", "The AI service rejected the internal credentials");

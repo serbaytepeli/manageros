@@ -1,8 +1,8 @@
 package com.manageros.core.report;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.manageros.core.achievement.Achievement;
 import com.manageros.core.achievement.AchievementCompleteness;
 import com.manageros.core.achievement.AchievementService;

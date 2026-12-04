@@ -90,7 +90,7 @@ public class AnthropicModelClient implements ModelClient {
         }
         StopReason stop = message.stopReason().orElse(null);
         if (StopReason.REFUSAL.equals(stop)) {
-            throw new AiServiceException(HttpStatus.UNPROCESSABLE_ENTITY, "ai-refused",
+            throw new AiServiceException(HttpStatus.UNPROCESSABLE_CONTENT, "ai-refused",
                     "The AI provider declined this request");
         }
         if (StopReason.MAX_TOKENS.equals(stop)) {

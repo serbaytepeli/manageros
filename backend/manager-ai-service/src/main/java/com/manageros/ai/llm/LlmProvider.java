@@ -1,10 +1,10 @@
 package com.manageros.ai.llm;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.manageros.ai.api.Contracts;
 import com.manageros.ai.error.AiServiceException;
 import com.manageros.ai.prompt.PromptLibrary;
@@ -122,7 +122,7 @@ public class LlmProvider implements AiProvider {
     private String write(JsonNode node) {
         try {
             return mapper.writeValueAsString(node);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -134,7 +134,7 @@ public class LlmProvider implements AiProvider {
                 throw AiServiceException.invalidOutput("Model output was not a JSON object");
             }
             return node;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw AiServiceException.invalidOutput("Model output was not valid JSON");
         }
     }

@@ -1,8 +1,8 @@
 package com.manageros.core.capture;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.core.achievement.AchievementService;
 import com.manageros.core.agenda.AgendaCategory;
 import com.manageros.core.agenda.AgendaService;
@@ -368,7 +368,7 @@ public class CaptureService {
             throw new BadRequestException("audio-required", "Audio file is required");
         }
         if (audio.getSize() > aiProperties.maxAudioBytes()) {
-            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "audio-too-large", "Audio recording is too large");
+            throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "audio-too-large", "Audio recording is too large");
         }
         String mime = audio.getContentType() == null ? "" : audio.getContentType().toLowerCase(Locale.ROOT);
         if (!MIME_TYPES.contains(mime)) {
@@ -406,7 +406,7 @@ public class CaptureService {
         }
         try {
             return mapper.readValue(d.getProposals(), new TypeReference<List<Proposal>>() { });
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Stored proposals are unreadable", e);
         }
     }
@@ -414,7 +414,7 @@ public class CaptureService {
     private String toJson(Object o) {
         try {
             return mapper.writeValueAsString(o);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

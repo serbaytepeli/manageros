@@ -1,7 +1,7 @@
 package com.manageros.ai.llm;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.ai.config.AiServiceProperties;
 import com.manageros.ai.error.AiServiceException;
 import java.net.http.HttpClient;
@@ -83,12 +83,12 @@ public class OpenAiModelClient implements ModelClient {
         JsonNode choice = response.path("choices").path(0);
         JsonNode message = choice.path("message");
         if (message.hasNonNull("refusal")) {
-            throw new AiServiceException(HttpStatus.UNPROCESSABLE_ENTITY, "ai-refused", "The AI provider declined this request");
+            throw new AiServiceException(HttpStatus.UNPROCESSABLE_CONTENT, "ai-refused", "The AI provider declined this request");
         }
-        if ("length".equals(choice.path("finish_reason").asText())) {
+        if ("length".equals(choice.path("finish_reason").asString())) {
             throw AiServiceException.invalidOutput("The AI response was truncated");
         }
-        String content = message.path("content").asText("");
+        String content = message.path("content").asString("");
         if (content.isBlank()) {
             throw AiServiceException.invalidOutput("The AI response was empty");
         }

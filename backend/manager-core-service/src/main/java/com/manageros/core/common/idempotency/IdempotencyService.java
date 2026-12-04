@@ -1,7 +1,7 @@
 package com.manageros.core.common.idempotency;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.core.common.crypto.Hashing;
 import com.manageros.core.common.error.BadRequestException;
 import com.manageros.core.common.error.ConflictException;
@@ -63,7 +63,7 @@ public class IdempotencyService {
         }
         try {
             return mapper.readValue(record.getResponse(), type);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Stored idempotent response could not be read", e);
         }
     }
@@ -71,7 +71,7 @@ public class IdempotencyService {
     private String toJson(Object value) {
         try {
             return mapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

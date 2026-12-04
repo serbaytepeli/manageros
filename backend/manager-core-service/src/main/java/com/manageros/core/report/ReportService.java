@@ -1,8 +1,8 @@
 package com.manageros.core.report;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.core.ai.AiContracts;
 import com.manageros.core.ai.AiGateway;
 import com.manageros.core.ai.AiServiceClient;
@@ -401,7 +401,7 @@ public class ReportService {
     private GenerateReportRequest readParameters(String json) {
         try {
             return mapper.readValue(json, GenerateReportRequest.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Stored report parameters are unreadable", e);
         }
     }
@@ -412,7 +412,7 @@ public class ReportService {
         }
         try {
             return mapper.readValue(json, new TypeReference<List<String>>() { });
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return List.of();
         }
     }
@@ -420,7 +420,7 @@ public class ReportService {
     private String toJson(Object o) {
         try {
             return mapper.writeValueAsString(o);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

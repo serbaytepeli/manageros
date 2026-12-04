@@ -80,7 +80,7 @@ public final class DeterministicRefiner {
                     + refine(text, "MORE_CONCISE", lang) + "\n\n" + (en ? "Option 2 (professional): " : "Seçenek 2 (profesyonel): ")
                     + refine(text, "MORE_PROFESSIONAL", lang) + "\n\n" + (en ? "Option 3 (constructive): " : "Seçenek 3 (yapıcı): ")
                     + refine(text, "MORE_CONSTRUCTIVE", lang);
-            case "TRANSLATE_TR_EN", "TRANSLATE_EN_TR" -> throw new AiServiceException(HttpStatus.UNPROCESSABLE_ENTITY,
+            case "TRANSLATE_TR_EN", "TRANSLATE_EN_TR" -> throw new AiServiceException(HttpStatus.UNPROCESSABLE_CONTENT,
                     "capability-unavailable", "Translation requires a configured language-model provider");
             default -> throw new AiServiceException(HttpStatus.BAD_REQUEST, "unsupported-instruction", "Unsupported refine instruction");
         };

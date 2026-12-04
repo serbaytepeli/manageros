@@ -6,15 +6,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.ai.security.RequestSignatureVerifier;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -107,7 +107,7 @@ class InternalApiTest {
                 .andExpect(jsonPath("$.records[1].dueDate").value("2026-03-12"))
                 .andExpect(jsonPath("$.usage.simulated").value(true))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(mapper.readTree(json).path("promptVersion").asText()).isEqualTo("deterministic@v1");
+        assertThat(mapper.readTree(json).path("promptVersion").asString()).isEqualTo("deterministic@v1");
     }
 
     @Test
@@ -120,7 +120,7 @@ class InternalApiTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode r = mapper.readTree(json);
         assertThat(r.path("sections")).hasSize(4);
-        assertThat(r.path("references").get(0).asText()).isEqualTo("S1");
+        assertThat(r.path("references").get(0).asString()).isEqualTo("S1");
     }
 
     @Test

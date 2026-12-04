@@ -53,12 +53,12 @@ public class SignatureVerificationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         long declared = request.getContentLengthLong();
         if (declared > properties.maxBodyBytes()) {
-            Problems.write(response, HttpStatus.PAYLOAD_TOO_LARGE, "payload-too-large", "Request body is too large");
+            Problems.write(response, HttpStatus.CONTENT_TOO_LARGE, "payload-too-large", "Request body is too large");
             return;
         }
         byte[] body = readBounded(request.getInputStream(), properties.maxBodyBytes());
         if (body == null) {
-            Problems.write(response, HttpStatus.PAYLOAD_TOO_LARGE, "payload-too-large", "Request body is too large");
+            Problems.write(response, HttpStatus.CONTENT_TOO_LARGE, "payload-too-large", "Request body is too large");
             return;
         }
         String tsHeader = request.getHeader(RequestSignatureVerifier.TIMESTAMP_HEADER);

@@ -1,6 +1,6 @@
 package com.manageros.ai.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.ai.deterministic.DeterministicProvider;
 import com.manageros.ai.llm.AnthropicModelClient;
 import com.manageros.ai.llm.LlmProvider;

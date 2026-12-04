@@ -1,7 +1,7 @@
 package com.manageros.core.it;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -16,7 +16,7 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Boots the full core service against a real PostgreSQL 16 (Testcontainers) and a mock AI service. The mock
@@ -40,7 +40,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 public abstract class IntegrationTestBase {
 
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
 
     static final MockWebServer AI = new MockWebServer();
     static final Map<String, String> AI_RESPONSES = new ConcurrentHashMap<>();
@@ -98,8 +98,8 @@ public abstract class IntegrationTestBase {
         String password = "Correct-Horse-42";
         JsonNode r = json(mvc.perform(post("/api/v1/auth/register", null, Map.of("email", email, "password", password,
                 "displayName", "Test Manager", "language", "tr", "deviceName", "it"))).andReturn(), 201);
-        return new Session(r.path("accessToken").asText(), r.path("refreshToken").asText(),
-                UUID.fromString(r.path("user").path("id").asText()), email, password);
+        return new Session(r.path("accessToken").asString(), r.path("refreshToken").asString(),
+                UUID.fromString(r.path("user").path("id").asString()), email, password);
     }
 
     protected MockHttpServletRequestBuilder post(String path, Session s, Object body) throws Exception {
@@ -132,13 +132,13 @@ public abstract class IntegrationTestBase {
     protected UUID createMember(Session s, String first, String last) throws Exception {
         JsonNode r = call(post("/api/v1/team-members", s, Map.of("firstName", first, "lastName", last,
                 "role", "SOFTWARE_DEVELOPER", "seniority", "SENIOR")), 201);
-        return UUID.fromString(r.path("id").asText());
+        return UUID.fromString(r.path("id").asString());
     }
 
     protected UUID createObservation(Session s, UUID member, String title, String sentiment) throws Exception {
         JsonNode r = call(post("/api/v1/observations", s, Map.of("teamMemberId", member,
                 "observedOn", java.time.LocalDate.now().minusDays(3).toString(), "title", title,
                 "originalText", title + " — ayrıntı", "sentiment", sentiment)), 201);
-        return UUID.fromString(r.path("id").asText());
+        return UUID.fromString(r.path("id").asString());
     }
 }

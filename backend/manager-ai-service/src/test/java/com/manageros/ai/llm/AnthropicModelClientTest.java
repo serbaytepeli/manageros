@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.ai.config.AiServiceProperties;
 import com.manageros.ai.error.AiServiceException;
 import java.time.Duration;
@@ -65,15 +65,15 @@ class AnthropicModelClientTest {
         assertThat("test-key".equals(req.getHeader("x-api-key")) || "Bearer test-key".equals(req.getHeader("Authorization"))).isTrue();
         assertThat(req.getHeader("anthropic-beta")).contains(AnthropicModelClient.FALLBACK_BETA);
         JsonNode body = mapper.readTree(req.getBody().readUtf8());
-        assertThat(body.path("model").asText()).isEqualTo("claude-opus-5-5");
+        assertThat(body.path("model").asString()).isEqualTo("claude-opus-5-5");
         assertThat(body.path("max_tokens").asInt()).isEqualTo(4000);
-        assertThat(body.path("system").asText()).isEqualTo("SYSTEM");
-        assertThat(body.path("output_config").path("effort").asText()).isEqualTo("medium");
-        assertThat(body.path("output_config").path("format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(body.path("system").asString()).isEqualTo("SYSTEM");
+        assertThat(body.path("output_config").path("effort").asString()).isEqualTo("medium");
+        assertThat(body.path("output_config").path("format").path("type").asString()).isEqualTo("json_schema");
         assertThat(body.path("output_config").path("format").path("schema").path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(body.path("fallbacks").asText()).isEqualTo("default");
+        assertThat(body.path("fallbacks").asString()).isEqualTo("default");
         assertThat(body.has("thinking")).isFalse();
-        assertThat(body.path("messages").get(0).path("role").asText()).isEqualTo("user");
+        assertThat(body.path("messages").get(0).path("role").asString()).isEqualTo("user");
     }
 
     @Test

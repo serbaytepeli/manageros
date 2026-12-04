@@ -3,8 +3,8 @@ package com.manageros.ai.llm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.ai.config.AiServiceProperties;
 import com.manageros.ai.error.AiServiceException;
 import java.time.Duration;
@@ -46,7 +46,7 @@ class OpenAiModelClientTest {
         assertThat(req.getHeader("Authorization")).isEqualTo("Bearer sk-test");
         JsonNode body = mapper.readTree(req.getBody().readUtf8());
         assertThat(body.path("response_format").path("json_schema").path("strict").asBoolean()).isTrue();
-        assertThat(body.path("messages").get(0).path("role").asText()).isEqualTo("system");
+        assertThat(body.path("messages").get(0).path("role").asString()).isEqualTo("system");
     }
 
     @Test

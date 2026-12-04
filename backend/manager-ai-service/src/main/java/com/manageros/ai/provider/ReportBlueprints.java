@@ -40,7 +40,7 @@ public final class ReportBlueprints {
             "State how much evidence exists, gaps in time or competencies, and what cannot be concluded.");
 
     /** Returns the ordered section specs for a report type and variant. */
-    public static List<SectionSpec> sections(String reportType, String variant, com.fasterxml.jackson.databind.JsonNode context) {
+    public static List<SectionSpec> sections(String reportType, String variant, tools.jackson.databind.JsonNode context) {
         String type = reportType.toUpperCase(Locale.ROOT);
         return switch (type) {
             case "ONE_TO_ONE_PREP" -> List.of(
@@ -95,13 +95,13 @@ public final class ReportBlueprints {
         };
     }
 
-    private static List<SectionSpec> weekly(com.fasterxml.jackson.databind.JsonNode context) {
+    private static List<SectionSpec> weekly(tools.jackson.databind.JsonNode context) {
         List<SectionSpec> list = new ArrayList<>();
         list.add(s("executive_summary", "Yönetici özeti", "Executive summary", "Three to five bullet summary of the week."));
         if (context != null && context.path("categories").isArray()) {
-            for (com.fasterxml.jackson.databind.JsonNode c : context.path("categories")) {
-                String key = c.path("key").asText();
-                String label = c.path("label").asText(key);
+            for (tools.jackson.databind.JsonNode c : context.path("categories")) {
+                String key = c.path("key").asString();
+                String label = c.path("label").asString(key);
                 list.add(s("category_" + key, label, label, "Items in this agenda category, cited, with status."));
             }
         }

@@ -2,7 +2,7 @@ package com.manageros.core.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -25,20 +25,20 @@ class AuthAndIsolationIT extends IntegrationTestBase {
         Session s = register();
         JsonNode wrongPassword = call(post("/api/v1/auth/login", null, Map.of("email", s.email(), "password", "Wrong-Password-1")), 401);
         JsonNode unknownUser = call(post("/api/v1/auth/login", null, Map.of("email", "nobody@example.test", "password", "Wrong-Password-1")), 401);
-        assertThat(wrongPassword.path("detail").asText()).isEqualTo(unknownUser.path("detail").asText());
+        assertThat(wrongPassword.path("detail").asString()).isEqualTo(unknownUser.path("detail").asString());
     }
 
     @Test
     void refreshTokensRotateAndReuseRevokesTheSession() throws Exception {
         Session s = register();
         JsonNode first = call(post("/api/v1/auth/refresh", null, Map.of("refreshToken", s.refreshToken())), 200);
-        String rotated = first.path("refreshToken").asText();
+        String rotated = first.path("refreshToken").asString();
         assertThat(rotated).isNotEqualTo(s.refreshToken());
 
         // Replaying the old token is treated as theft: rejected, and the whole session is revoked.
         call(post("/api/v1/auth/refresh", null, Map.of("refreshToken", s.refreshToken())), 401);
         call(post("/api/v1/auth/refresh", null, Map.of("refreshToken", rotated)), 401);
-        call(get("/api/v1/team-members", new Session(first.path("accessToken").asText(), null, null, null, null)), 401);
+        call(get("/api/v1/team-members", new Session(first.path("accessToken").asString(), null, null, null, null)), 401);
     }
 
     @Test

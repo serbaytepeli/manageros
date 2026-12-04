@@ -1,6 +1,6 @@
 package com.manageros.ai.llm;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.manageros.ai.api.Contracts;
 import com.manageros.ai.error.AiServiceException;
 import com.manageros.ai.provider.ReportBlueprints;
@@ -156,8 +156,8 @@ public final class OutputValidator {
         }
         if (node.isObject()) {
             node.properties().forEach(e -> {
-                if ("ref".equals(e.getKey()) && e.getValue().isTextual()) {
-                    refs.add(e.getValue().asText());
+                if ("ref".equals(e.getKey()) && e.getValue().isString()) {
+                    refs.add(e.getValue().asString());
                 } else {
                     collect(e.getValue(), refs);
                 }
@@ -169,15 +169,15 @@ public final class OutputValidator {
 
     private static String text(JsonNode n, String field) {
         JsonNode v = n.path(field);
-        return v.isTextual() ? v.asText() : null;
+        return v.isString() ? v.asString() : null;
     }
 
     private static List<String> strings(JsonNode arr) {
         List<String> out = new ArrayList<>();
         if (arr.isArray()) {
             arr.forEach(v -> {
-                if (v.isTextual()) {
-                    out.add(v.asText());
+                if (v.isString()) {
+                    out.add(v.asString());
                 }
             });
         }

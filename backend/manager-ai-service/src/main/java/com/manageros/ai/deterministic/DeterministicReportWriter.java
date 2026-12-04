@@ -1,6 +1,6 @@
 package com.manageros.ai.deterministic;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.manageros.ai.api.Contracts;
 import com.manageros.ai.provider.ReportBlueprints;
 import java.util.ArrayList;
@@ -59,7 +59,7 @@ public final class DeterministicReportWriter {
             }
         }
         String title = ReportBlueprints.title(type, variant, lang);
-        String alias = ctx.path("subject").path("alias").asText(null);
+        String alias = ctx.path("subject").path("alias").asString(null);
         if (alias != null) {
             title = title + " — " + alias;
         }
@@ -70,9 +70,9 @@ public final class DeterministicReportWriter {
 
     private String employee(String type, String key) {
         List<JsonNode> obs = list(ctx.path("observations"));
-        List<JsonNode> positive = obs.stream().filter(o -> "POSITIVE".equals(o.path("sentiment").asText())).toList();
-        List<JsonNode> negative = obs.stream().filter(o -> "NEGATIVE".equals(o.path("sentiment").asText())).toList();
-        String alias = ctx.path("subject").path("alias").asText(t("çalışan", "the employee"));
+        List<JsonNode> positive = obs.stream().filter(o -> "POSITIVE".equals(o.path("sentiment").asString())).toList();
+        List<JsonNode> negative = obs.stream().filter(o -> "NEGATIVE".equals(o.path("sentiment").asString())).toList();
+        String alias = ctx.path("subject").path("alias").asString(t("çalışan", "the employee"));
         return switch (key) {
             case "summary" -> summary(alias, obs, positive, negative);
             case "recognition", "strengths", "positive_patterns" -> positive.isEmpty()
@@ -87,14 +87,14 @@ public final class DeterministicReportWriter {
             case "next_period_focus", "growth_opportunities" -> focus(negative);
             case "support_actions" -> supportActions(negative);
             case "timeline" -> obs.isEmpty() ? t("Dönem içinde gözlem yok.", "No observations in the period.")
-                    : Text.bullets(obs.stream().map(o -> o.path("date").asText() + " — " + obsLine(o)).toList());
+                    : Text.bullets(obs.stream().map(o -> o.path("date").asString() + " — " + obsLine(o)).toList());
             case "situation" -> negative.isEmpty()
                     ? t("Kritik geri bildirimi destekleyen olumsuz gözlem kaydı yok. Görüşmeden önce somut örnekleri kaydedin.",
                     "There are no negative observations supporting critical feedback. Record concrete examples before the conversation.")
-                    : Text.bullets(negative.stream().map(o -> o.path("date").asText() + ": " + clean(o.path("title").asText())
-                    + projectSuffix(o) + " [" + o.path("ref").asText() + "]").toList());
+                    : Text.bullets(negative.stream().map(o -> o.path("date").asString() + ": " + clean(o.path("title").asString())
+                    + projectSuffix(o) + " [" + o.path("ref").asString() + "]").toList());
             case "behaviour" -> negative.isEmpty() ? null : Text.bullets(negative.stream()
-                    .map(o -> Text.ensurePeriod(clean(o.path("text").asText(o.path("title").asText()))) + " [" + o.path("ref").asText() + "]").toList());
+                    .map(o -> Text.ensurePeriod(clean(o.path("text").asString(o.path("title").asString()))) + " [" + o.path("ref").asString() + "]").toList());
             case "impact" -> impact(negative);
             case "expectation" -> expectation(negative);
             case "support" -> supportActions(negative);
@@ -121,15 +121,15 @@ public final class DeterministicReportWriter {
     }
 
     private String obsLine(JsonNode o) {
-        StringBuilder sb = new StringBuilder(clean(o.path("title").asText()));
+        StringBuilder sb = new StringBuilder(clean(o.path("title").asString()));
         List<String> comps = strings(o.path("competencies"));
         if (!comps.isEmpty()) {
             sb.append(" (").append(String.join(", ", comps)).append(')');
         }
         if (o.hasNonNull("businessImpact")) {
-            sb.append(" — ").append(t("etki: ", "impact: ")).append(clean(o.path("businessImpact").asText()));
+            sb.append(" — ").append(t("etki: ", "impact: ")).append(clean(o.path("businessImpact").asString()));
         }
-        return sb.append(" [").append(o.path("ref").asText()).append(']').toString();
+        return sb.append(" [").append(o.path("ref").asString()).append(']').toString();
     }
 
     private String developmentLines(List<JsonNode> negative) {
@@ -146,9 +146,9 @@ public final class DeterministicReportWriter {
         if (f.isEmpty()) {
             return t("Bu kişiyle ilgili açık takip yok.", "No open follow-ups related to this person.");
         }
-        return Text.bullets(f.stream().map(n -> clean(n.path("title").asText())
-                + (n.hasNonNull("dueDate") ? t(" — son tarih ", " — due ") + n.path("dueDate").asText() : "")
-                + " [" + n.path("ref").asText() + "]").toList());
+        return Text.bullets(f.stream().map(n -> clean(n.path("title").asString())
+                + (n.hasNonNull("dueDate") ? t(" — son tarih ", " — due ") + n.path("dueDate").asString() : "")
+                + " [" + n.path("ref").asString() + "]").toList());
     }
 
     private String questions(List<JsonNode> negative, String type) {
@@ -176,8 +176,8 @@ public final class DeterministicReportWriter {
         Map<String, List<String>> byComp = new LinkedHashMap<>();
         for (JsonNode o : obs) {
             for (String c : strings(o.path("competencies"))) {
-                byComp.computeIfAbsent(c, k -> new ArrayList<>()).add(o.path("ref").asText()
-                        + ("POSITIVE".equals(o.path("sentiment").asText()) ? "+" : "NEGATIVE".equals(o.path("sentiment").asText()) ? "−" : ""));
+                byComp.computeIfAbsent(c, k -> new ArrayList<>()).add(o.path("ref").asString()
+                        + ("POSITIVE".equals(o.path("sentiment").asString()) ? "+" : "NEGATIVE".equals(o.path("sentiment").asString()) ? "−" : ""));
             }
         }
         if (byComp.isEmpty()) {
@@ -221,13 +221,13 @@ public final class DeterministicReportWriter {
         lines.add(t("İki hafta içinde ilerlemeyi birlikte gözden geçirmek için bir takip planlayın.",
                 "Schedule a follow-up within two weeks to review progress together."));
         list(ctx.path("openFollowUps")).stream().limit(3).forEach(f -> lines.add(
-                t("Açık takibi sonuçlandırın: ", "Close the open follow-up: ") + clean(f.path("title").asText()) + " [" + f.path("ref").asText() + "]"));
+                t("Açık takibi sonuçlandırın: ", "Close the open follow-up: ") + clean(f.path("title").asString()) + " [" + f.path("ref").asString() + "]"));
         return Text.bullets(lines);
     }
 
     private String impact(List<JsonNode> negative) {
         List<String> lines = negative.stream().filter(o -> o.hasNonNull("businessImpact"))
-                .map(o -> clean(o.path("businessImpact").asText()) + " [" + o.path("ref").asText() + "]").toList();
+                .map(o -> clean(o.path("businessImpact").asString()) + " [" + o.path("ref").asString() + "]").toList();
         if (lines.isEmpty()) {
             return t("Kayıtlarda etki bilgisi yok. Görüşmeden önce iş, ekip veya paydaşlar üzerindeki etkiyi netleştirin; varsayımda bulunmayın.",
                     "No impact information is recorded. Clarify the impact on work, team or stakeholders before the conversation; do not assume.");
@@ -260,7 +260,7 @@ public final class DeterministicReportWriter {
         JsonNode cov = ctx.path("coverage");
         List<String> lines = new ArrayList<>();
         lines.add(String.format(t("Toplam gözlem: %d. En son gözlem: %s.", "Total observations: %d. Most recent: %s."),
-                cov.path("totalObservations").asInt(), cov.path("mostRecentObservation").asText(t("yok", "none"))));
+                cov.path("totalObservations").asInt(), cov.path("mostRecentObservation").asString(t("yok", "none"))));
         for (String w : strings(cov.path("warnings"))) {
             lines.add(warning(w));
         }
@@ -289,7 +289,7 @@ public final class DeterministicReportWriter {
         if (key.startsWith("category_")) {
             String catKey = key.substring("category_".length());
             for (JsonNode c : ctx.path("categories")) {
-                if (catKey.equals(c.path("key").asText())) {
+                if (catKey.equals(c.path("key").asString())) {
                     List<JsonNode> items = list(c.path("items"));
                     if (items.isEmpty()) {
                         return t("Bu hafta bu kategoride madde yok.", "No items in this category this week.");
@@ -304,8 +304,8 @@ public final class DeterministicReportWriter {
             case "follow_up_updates" -> {
                 List<JsonNode> f = list(ctx.path("followUpUpdates"));
                 yield f.isEmpty() ? t("Bu hafta takiplerde güncelleme yok.", "No follow-up updates this week.")
-                        : Text.bullets(f.stream().map(n -> clean(n.path("title").asText()) + " — " + status(n.path("status").asText())
-                        + " [" + n.path("ref").asText() + "]").toList());
+                        : Text.bullets(f.stream().map(n -> clean(n.path("title").asString()) + " — " + status(n.path("status").asString())
+                        + " [" + n.path("ref").asString() + "]").toList());
             }
             case "achievements" -> achievementsList(ctx.path("achievements"));
             case "strategic_topics" -> ideasList(ctx.path("strategicIdeas"));
@@ -315,18 +315,18 @@ public final class DeterministicReportWriter {
     }
 
     private String agendaLine(JsonNode i) {
-        StringBuilder sb = new StringBuilder(clean(i.path("title").asText()));
-        sb.append(" — ").append(status(i.path("status").asText()));
-        if ("CRITICAL".equals(i.path("priority").asText())) {
+        StringBuilder sb = new StringBuilder(clean(i.path("title").asString()));
+        sb.append(" — ").append(status(i.path("status").asString()));
+        if ("CRITICAL".equals(i.path("priority").asString())) {
             sb.append(t(" (kritik)", " (critical)"));
         }
         if (i.hasNonNull("targetDate")) {
-            sb.append(t(", hedef ", ", target ")).append(i.path("targetDate").asText());
+            sb.append(t(", hedef ", ", target ")).append(i.path("targetDate").asString());
         }
         if (i.path("carriedForward").asBoolean()) {
             sb.append(t(", önceki haftadan devreden", ", carried forward"));
         }
-        return sb.append(" [").append(i.path("ref").asText()).append(']').toString();
+        return sb.append(" [").append(i.path("ref").asString()).append(']').toString();
     }
 
     private String weeklySummary() {
@@ -335,7 +335,7 @@ public final class DeterministicReportWriter {
         for (JsonNode c : ctx.path("categories")) {
             for (JsonNode i : c.path("items")) {
                 total++;
-                if ("CRITICAL".equals(i.path("priority").asText())) {
+                if ("CRITICAL".equals(i.path("priority").asString())) {
                     critical++;
                 }
             }
@@ -363,7 +363,7 @@ public final class DeterministicReportWriter {
         List<String> lines = new ArrayList<>();
         for (JsonNode c : ctx.path("categories")) {
             for (JsonNode i : c.path("items")) {
-                boolean critical = "CRITICAL".equals(i.path("priority").asText());
+                boolean critical = "CRITICAL".equals(i.path("priority").asString());
                 boolean stale = i.path("noRecentUpdate").asBoolean();
                 boolean carried = i.path("carriedForward").asBoolean();
                 if (critical || stale || carried) {
@@ -377,7 +377,7 @@ public final class DeterministicReportWriter {
                     if (carried) {
                         why.add(t("devreden", "carried forward"));
                     }
-                    lines.add(clean(i.path("title").asText()) + " (" + String.join(", ", why) + ") [" + i.path("ref").asText() + "]");
+                    lines.add(clean(i.path("title").asString()) + " (" + String.join(", ", why) + ") [" + i.path("ref").asString() + "]");
                 }
             }
         }
@@ -398,8 +398,8 @@ public final class DeterministicReportWriter {
             }
             return Text.bullets(missing.stream().map(this::missingQuestion).toList());
         }
-        String ref = " [" + a.path("ref").asText() + "]";
-        String title = clean(a.path("title").asText());
+        String ref = " [" + a.path("ref").asString() + "]";
+        String title = clean(a.path("title").asString());
         String result = opt(a, "result");
         String metrics = metrics(a.path("metrics"));
         String impact = String.join(", ", strings(a.path("impactCategories")));
@@ -499,8 +499,8 @@ public final class DeterministicReportWriter {
                     String m = metrics(a.path("metrics"));
                     String r = opt(a, "result");
                     if (!m.isEmpty() || r != null) {
-                        lines.add(clean(a.path("title").asText()) + ": " + (r != null ? r : "") + (m.isEmpty() ? "" : " (" + m + ")")
-                                + " [" + a.path("ref").asText() + "]");
+                        lines.add(clean(a.path("title").asString()) + ": " + (r != null ? r : "") + (m.isEmpty() ? "" : " (" + m + ")")
+                                + " [" + a.path("ref").asString() + "]");
                     }
                 }
                 yield lines.isEmpty() ? t("Ölçülebilir iş etkisi kaydı yok; başarılara sonuç ve metrik eklemeyi düşünün.",
@@ -508,9 +508,9 @@ public final class DeterministicReportWriter {
             }
             case "leadership" -> {
                 List<String> lines = ach.stream().filter(a -> a.hasNonNull("managerContribution") || a.hasNonNull("teamContribution"))
-                        .map(a -> clean(a.path("title").asText()) + ": " + (a.hasNonNull("managerContribution")
-                                ? clean(a.path("managerContribution").asText()) : clean(a.path("teamContribution").asText()))
-                                + " [" + a.path("ref").asText() + "]").toList();
+                        .map(a -> clean(a.path("title").asString()) + ": " + (a.hasNonNull("managerContribution")
+                                ? clean(a.path("managerContribution").asString()) : clean(a.path("teamContribution").asString()))
+                                + " [" + a.path("ref").asString() + "]").toList();
                 yield lines.isEmpty() ? t("Liderlik katkısı açıkça kaydedilmemiş.", "Leadership contribution has not been recorded explicitly.")
                         : Text.bullets(lines);
             }
@@ -532,9 +532,9 @@ public final class DeterministicReportWriter {
         if (ach.isEmpty()) {
             return t("Seçili başarı yok.", "No achievements selected.");
         }
-        return Text.bullets(ach.stream().map(a -> clean(a.path("title").asText()) + " (" + a.path("date").asText() + ")"
-                + (a.hasNonNull("result") ? " — " + clean(a.path("result").asText()) : "")
-                + " [" + a.path("ref").asText() + "]").toList());
+        return Text.bullets(ach.stream().map(a -> clean(a.path("title").asString()) + " (" + a.path("date").asString() + ")"
+                + (a.hasNonNull("result") ? " — " + clean(a.path("result").asString()) : "")
+                + " [" + a.path("ref").asString() + "]").toList());
     }
 
     private String ideasList(JsonNode arr) {
@@ -542,16 +542,16 @@ public final class DeterministicReportWriter {
         if (ideas.isEmpty()) {
             return t("Seçili stratejik fikir yok.", "No strategic ideas selected.");
         }
-        return Text.bullets(ideas.stream().map(i -> clean(i.path("title").asText()) + " — " + status(i.path("status").asText())
-                + " [" + i.path("ref").asText() + "]").toList());
+        return Text.bullets(ideas.stream().map(i -> clean(i.path("title").asString()) + " — " + status(i.path("status").asString())
+                + " [" + i.path("ref").asString() + "]").toList());
     }
 
     // ------------------------------------------------------------------ strategy
 
     private String strategy(String key) {
         JsonNode i = ctx.path("idea");
-        String ref = " [" + i.path("ref").asText() + "]";
-        String title = clean(i.path("title").asText());
+        String ref = " [" + i.path("ref").asString() + "]";
+        String title = clean(i.path("title").asString());
         String problem = opt(i, "currentProblem");
         String current = opt(i, "currentState");
         String desired = opt(i, "desiredState");
@@ -559,11 +559,11 @@ public final class DeterministicReportWriter {
         String benefits = opt(i, "expectedBenefits");
         String deps = opt(i, "dependencies");
         String risks = opt(i, "risks");
-        String horizon = horizon(ctx.path("timeHorizon").asText(i.path("timeHorizon").asText()));
+        String horizon = horizon(ctx.path("timeHorizon").asString(i.path("timeHorizon").asString()));
         String missing = t("Bu bilgi fikirde kayıtlı değil; netleştirilmesi önerilir.", "This is not recorded in the idea; clarifying it is recommended.");
         return switch (key) {
             case "vision" -> String.format(t("%s ile %s içinde ulaşılmak istenen durum: %s", "With %s, the desired state within %s: %s"),
-                    title, horizon, desired != null ? desired : clean(i.path("description").asText())) + ref;
+                    title, horizon, desired != null ? desired : clean(i.path("description").asString())) + ref;
             case "current_vs_desired" -> Text.bullets(List.of(
                     t("Mevcut durum: ", "Current state: ") + (current != null ? current : problem != null ? problem : missing),
                     t("Hedef durum: ", "Desired state: ") + (desired != null ? desired : missing))) + ref;
@@ -599,7 +599,7 @@ public final class DeterministicReportWriter {
                     t("Pilot sonuçları ölçüldü", "Pilot results measured"),
                     t("Yaygınlaştırma kararı alındı", "Scale-up decision taken")));
             case "pitch" -> String.format(t("%s: %s", "%s: %s"), title,
-                    Text.ensurePeriod(objective != null ? objective : clean(i.path("description").asText()))) + ref;
+                    Text.ensurePeriod(objective != null ? objective : clean(i.path("description").asString()))) + ref;
             case "why_now" -> problem != null ? Text.ensurePeriod(problem) + ref : missing;
             case "ask" -> String.format(t("%s için %s ufkunda sponsorluk ve pilot onayı talep ediliyor.",
                     "Requesting sponsorship and pilot approval for %s within %s."), title, horizon);
@@ -608,7 +608,7 @@ public final class DeterministicReportWriter {
     }
 
     private String horizonSlice(int phase) {
-        String h = ctx.path("timeHorizon").asText();
+        String h = ctx.path("timeHorizon").asString();
         return switch (h) {
             case "THREE_TO_SIX_MONTHS" -> new String[]{t("ilk ay", "month 1"), t("2–4. ay", "months 2–4"), t("5–6. ay", "months 5–6")}[phase];
             case "ONE_TO_THREE_YEARS" -> new String[]{t("ilk 6 ay", "first 6 months"), t("1. yıl", "year 1"), t("2–3. yıl", "years 2–3")}[phase];
@@ -653,11 +653,11 @@ public final class DeterministicReportWriter {
         if (dist.isArray()) {
             dist.forEach(m -> {
                 if (m.hasNonNull("month")) {
-                    months.add(m.path("month").asText());
+                    months.add(m.path("month").asString());
                 }
             });
         } else if (dist.isObject()) {
-            dist.fieldNames().forEachRemaining(months::add);
+            months.addAll(dist.propertyNames());
         }
         if (months.isEmpty()) {
             return t("seçili dönem", "the selected period");
@@ -668,17 +668,17 @@ public final class DeterministicReportWriter {
     private static String metrics(JsonNode arr) {
         List<String> out = new ArrayList<>();
         for (JsonNode m : arr) {
-            out.add(m.path("name").asText() + ": " + m.path("value").asText() + (m.hasNonNull("unit") ? " " + m.path("unit").asText() : ""));
+            out.add(m.path("name").asString() + ": " + m.path("value").asString() + (m.hasNonNull("unit") ? " " + m.path("unit").asString() : ""));
         }
         return String.join(", ", out);
     }
 
     private static String projectSuffix(JsonNode o) {
-        return o.hasNonNull("project") ? " (" + o.path("project").asText() + ")" : "";
+        return o.hasNonNull("project") ? " (" + o.path("project").asString() + ")" : "";
     }
 
     private static String opt(JsonNode n, String field) {
-        return n.hasNonNull(field) && !n.path(field).asText().isBlank() ? clean(n.path(field).asText()) : null;
+        return n.hasNonNull(field) && !n.path(field).asString().isBlank() ? clean(n.path(field).asString()) : null;
     }
 
     /** Removes inline reference-like tokens from user text so only the writer's citations remain. */
@@ -697,7 +697,7 @@ public final class DeterministicReportWriter {
     private static List<String> strings(JsonNode arr) {
         List<String> out = new ArrayList<>();
         if (arr != null && arr.isArray()) {
-            arr.forEach(n -> out.add(n.asText()));
+            arr.forEach(n -> out.add(n.asString()));
         }
         return out;
     }

@@ -1,0 +1,7 @@
+**/build
+**/.gradle
+.gradle
+**/*.log
+**/.idea
+**/out
+**/.env*

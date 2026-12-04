@@ -64,7 +64,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ProblemDetail handleUpload(MaxUploadSizeExceededException ex) {
-        return problem(HttpStatus.PAYLOAD_TOO_LARGE, "payload-too-large", "Uploaded file is too large");
+        return problem(HttpStatus.CONTENT_TOO_LARGE, "payload-too-large", "Uploaded file is too large");
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)

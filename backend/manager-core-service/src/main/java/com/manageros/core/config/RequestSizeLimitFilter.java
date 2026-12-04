@@ -1,6 +1,6 @@
 package com.manageros.core.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.manageros.core.common.error.GlobalExceptionHandler;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -34,9 +34,9 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
         String contentType = request.getContentType();
         boolean multipart = contentType != null && contentType.toLowerCase().startsWith("multipart/");
         if (!multipart && request.getContentLengthLong() > maxBytes) {
-            response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
+            response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
             response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-            mapper.writeValue(response.getOutputStream(), GlobalExceptionHandler.problem(HttpStatus.PAYLOAD_TOO_LARGE,
+            mapper.writeValue(response.getOutputStream(), GlobalExceptionHandler.problem(HttpStatus.CONTENT_TOO_LARGE,
                     "payload-too-large", "Request body is too large"));
             return;
         }

@@ -14,8 +14,7 @@ spring:
     default-property-inclusion: always
     deserialization:
       fail-on-unknown-properties: false
-    serialization:
-      write-dates-as-timestamps: false
+      fail-on-null-for-primitives: false
 
 management:
   endpoints:

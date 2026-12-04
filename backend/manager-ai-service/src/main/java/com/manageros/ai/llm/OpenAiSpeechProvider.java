@@ -1,6 +1,6 @@
 package com.manageros.ai.llm;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.manageros.ai.api.Contracts;
 import com.manageros.ai.config.AiServiceProperties;
 import com.manageros.ai.error.AiServiceException;
@@ -79,7 +79,7 @@ public class OpenAiSpeechProvider implements SpeechProvider {
         } catch (RestClientException e) {
             throw AiServiceException.providerUnavailable("The speech provider could not process the audio", e);
         }
-        String text = response == null ? "" : response.path("text").asText("");
+        String text = response == null ? "" : response.path("text").asString("");
         if (text.isBlank()) {
             throw AiServiceException.invalidOutput("The speech provider returned no text");
         }
