@@ -63,6 +63,7 @@ services:
       MANAGEROS_AI_SERVICE_URL: http://ai:8081
       MANAGEROS_DEMO_PASSWORD: ${MANAGEROS_DEMO_PASSWORD:-}
       MANAGEROS_API_DOCS_ENABLED: ${MANAGEROS_API_DOCS_ENABLED:-false}
+      MANAGEROS_API_DOCS_PUBLIC: ${MANAGEROS_API_DOCS_PUBLIC:-false}
     networks: [backend]
     # Published on all interfaces so a physical iPhone on the same Wi-Fi can reach the Mac.
     # Set MANAGEROS_CORE_BIND=127.0.0.1 in .env to keep it local to the Mac.

@@ -97,7 +97,7 @@ describe('http client', () => {
 
   it('maps problem details to ApiError with code and field errors', async () => {
     const { client } = setup([() => json(400, { code: 'validation-failed', detail: 'bad', errors: [{ field: 'title', message: 'required' }] })]);
-    const err = await client.request('/x').catch((e) => e);
+    const err = (await client.request('/x').catch((e: unknown) => e)) as ApiError;
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('validation-failed');
     expect(err.fieldErrors).toEqual([{ field: 'title', message: 'required' }]);
@@ -110,7 +110,7 @@ describe('http client', () => {
 
   it('wraps connection failures in NetworkError', async () => {
     const { client } = setup([() => { throw new TypeError('Network request failed'); }]);
-    const err = await client.request('/x').catch((e) => e);
+    const err = (await client.request('/x').catch((e: unknown) => e)) as ApiError;
     expect(err).toBeInstanceOf(NetworkError);
     expect(err.code).toBe('network-error');
   });

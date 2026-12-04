@@ -1,0 +1,102 @@
+# AI design and configuration
+
+## Principles
+
+1. **Assist, never decide.** AI drafts text from the manager's own notes. It never rates, scores, ranks or
+   compares people, and never recommends hiring, firing, promotion or pay. This rule is written into every
+   prompt (`manager-ai-service/src/main/resources/prompts/*.v1.md`).
+2. **Off by default.** No data leaves the machine unless an operator configures an external provider **and**
+   the user gives consent in the app.
+3. **Transparent.** Each result records the provider, model, prompt version, token usage and whether it was
+   simulated. The app shows which provider produced a result. Simulated output is always labelled.
+4. **Grounded.** Reports cite the records they are based on. Citations to records that were not sent are
+   rejected. Coverage warnings appear when the evidence is thin (few observations, long gaps, only positive or
+   only developmental notes).
+5. **Private.** Names are pseudonymised before any AI call, and prompts and responses are not logged.
+
+## Providers
+
+| `MANAGEROS_AI_PROVIDER` | What it does | Data leaves the machine | Simulated |
+|---|---|---|---|
+| `deterministic` (default) | Local Turkish/English rule engine: capture extraction (record types, relative dates such as "yarın" / "next Friday", member aliases), template-based reports with citations, phrase-level rewriting | No | Yes (labelled) |
+| `anthropic` | Claude through the official Anthropic Java SDK. Default model `claude-opus-5-5` with structured JSON output and `effort` (default `medium`). | Yes, to the Anthropic API | No |
+| `openai` | OpenAI chat completions with JSON schema output | Yes, to the OpenAI API | No |
+
+Speech-to-text (`MANAGEROS_SPEECH_PROVIDER`):
+
+| Value | Behaviour |
+|---|---|
+| `none` (default) | Voice capture is disabled in the app. Typing still works. |
+| `simulated` | Returns a placeholder transcript, labelled as simulated. For development only. |
+| `openai` | OpenAI transcription (`whisper-1` by default). External processing. |
+
+### Simulated providers in production
+
+The `prod` profile refuses to start with a simulated text or speech provider unless
+`MANAGEROS_AI_ALLOW_SIMULATED=true`. The local Compose setup sets this to `true` on purpose so the app works
+without keys. Even then, the API (`simulated: true`) and the app label every simulated result.
+
+## Enabling Claude
+
+1. Get an Anthropic API key from the Claude Console.
+2. Add the key to `.env` (never commit it):
+
+   ```
+   MANAGEROS_AI_PROVIDER=anthropic
+   MANAGEROS_ANTHROPIC_API_KEY=<your key>
+   # optional
+   MANAGEROS_ANTHROPIC_MODEL=claude-opus-5-5
+   MANAGEROS_ANTHROPIC_EFFORT=medium
+   ```
+
+3. Restart the AI service:
+
+   ```bash
+   docker compose up -d ai
+   ```
+
+4. In the app, open **Settings → AI** and grant consent for external processing. Until then, AI features
+   return `external-ai-consent-required`.
+
+The Anthropic client:
+- uses structured outputs (JSON schema) so every response is validated;
+- treats `refusal` and `max_tokens` stop reasons as errors;
+- opts into server-side refusal fallbacks when the request is declined (`MANAGEROS_ANTHROPIC_REFUSAL_FALLBACK`,
+  default `true`);
+- retries transient errors twice with an 80-second timeout.
+
+## Request pipeline (core → AI)
+
+1. **`AiGateway`** checks:
+   - that AI is enabled in the user's preferences (otherwise manual-only mode, `ai-disabled`);
+   - external-processing consent;
+   - the per-user daily limit (`MANAGEROS_AI_DAILY_LIMIT`, default 200);
+   - that no identical request is already running.
+2. **Context assembly** selects only the records needed, for example one member's observations in the period.
+3. **`Pseudonymizer`** replaces names with `EMPLOYEE_A`, `EMPLOYEE_B`, ... in structured fields and in free text.
+   It handles Turkish case and suffixes, for example "Ayşe'nin".
+4. **Signed call**: HMAC-SHA256 over `timestamp`, method, path and body, with a 5-minute skew window.
+5. **AI service**: system prompt (versioned, for example `report-generate@v1`) plus the provider call, then
+   schema validation (`OutputValidator`).
+6. **Core validation**: the core checks:
+   - aliases are mapped back to real member ids;
+   - unknown aliases or citations are rejected (`ai-invalid-reference`);
+   - the result is stored with its provider, model, prompt version and token usage.
+7. **Usage**: token counts and an indicative cost estimate are recorded per user (`GET /api/v1/ai-usage`).
+
+## Features using AI
+
+| Feature | Endpoint | Output |
+|---|---|---|
+| Smart Capture | `POST /api/v1/smart-capture/analyze` | Proposed records (observation, follow-up, agenda item, achievement, strategic idea, meeting note) for review |
+| Voice capture | `POST /api/v1/smart-capture/transcriptions` (multipart audio) | Transcript for review, then sent to `analyze` |
+| Reports | `POST /api/v1/reports/generate` | 1:1 preparation, annual and mid-year review drafts, development conversation, critical feedback, observation summary, weekly executive report, achievement narrative (11 formats), self-performance, strategy analysis (5 modes) |
+| Communication Coach | `POST /api/v1/ai/refine`, `POST /api/v1/reports/{id}/refine` | Rewritten text: more professional, more concise, executive-oriented or more constructive |
+
+The daily briefing and dashboard are **not** AI. They are computed deterministically.
+
+## Prompt changes
+
+Prompts are versioned files. To change one, add `<name>.v2.md`, bump the version in `PromptLibrary`, and keep
+the "never rank or judge people" rule. The prompt version is stored with every generated result, so output
+can be traced to the prompt that produced it.
