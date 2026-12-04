@@ -1,0 +1,67 @@
+package com.manageros.core.capture;
+
+import com.manageros.core.achievement.AchievementDtos.AchievementRequest;
+import com.manageros.core.agenda.AgendaDtos.AgendaItemRequest;
+import com.manageros.core.followup.FollowUpDtos.FollowUpRequest;
+import com.manageros.core.meeting.MeetingDtos.MeetingNoteRequest;
+import com.manageros.core.observation.ObservationDtos.ObservationRequest;
+import com.manageros.core.strategy.StrategyDtos.StrategicIdeaRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+public final class CaptureDtos {
+
+    private CaptureDtos() {
+    }
+
+    public enum RecordType { OBSERVATION, FOLLOW_UP, AGENDA_ITEM, ACHIEVEMENT, STRATEGIC_IDEA, MEETING_NOTE }
+
+    public record AnalyzeRequest(@NotBlank @Size(max = 6000) String text, @Pattern(regexp = "tr|en") String language) {
+    }
+
+    public record MemberCandidate(UUID id, String name) {
+    }
+
+    /** One AI-proposed record. Fields are suggestions; the manager edits and confirms each one explicitly. */
+    public record Proposal(
+            String proposalId, RecordType type, String title, String description, String sourceText,
+            UUID teamMemberId, String teamMemberName, List<MemberCandidate> candidateMembers, String unresolvedMention,
+            String sentiment, List<UUID> competencyIds, LocalDate dueDate, String dueDateText, String priority,
+            String projectReference, List<String> impactCategories, UUID agendaCategoryId, String timeHorizon,
+            double confidence, boolean needsClarification, List<String> clarifications) {
+    }
+
+    public record DraftResponse(UUID id, String status, String inputText, String language, List<Proposal> proposals,
+                                boolean simulated, String provider, String model, Instant createdAt, Instant expiresAt) {
+    }
+
+    public record ConfirmRecord(
+            @NotNull RecordType type,
+            @Size(max = 20) String proposalId,
+            @Valid ObservationRequest observation,
+            @Valid FollowUpRequest followUp,
+            @Valid AgendaItemRequest agendaItem,
+            @Valid AchievementRequest achievement,
+            @Valid StrategicIdeaRequest strategicIdea,
+            @Valid MeetingNoteRequest meetingNote) {
+    }
+
+    public record ConfirmRequest(@NotNull @Size(min = 1, max = 20) List<@Valid ConfirmRecord> records) {
+    }
+
+    public record CreatedRecord(RecordType type, UUID id, String proposalId, String title) {
+    }
+
+    public record ConfirmResponse(UUID draftId, List<CreatedRecord> created) {
+    }
+
+    public record TranscriptionResponse(String text, boolean simulated, String provider) {
+    }
+}

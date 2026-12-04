@@ -1,0 +1,8 @@
+{
+  "idea": {"ref": "S1", "title": "Self-servis raporlama", "description": "İş birimlerinin kendi raporlarını üretmesi",
+    "currentProblem": "Rapor talepleri ekibin %30 zamanını alıyor", "currentState": "Tüm raporlar manuel hazırlanıyor",
+    "desiredState": "İş birimleri raporlarını kendileri üretiyor", "strategicObjective": "Analist kapasitesini değer üreten işlere kaydırmak",
+    "expectedBenefits": "Rapor teslim süresi kısalır", "risks": "Veri kalitesi sorunları görünür hale gelebilir",
+    "status": "UNDER_EVALUATION", "timeHorizon": "ONE_YEAR", "tags": ["data"]},
+  "timeHorizon": "ONE_YEAR", "targetAudience": "SENIOR_MANAGEMENT", "linkedAchievements": []
+}

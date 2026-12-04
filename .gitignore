@@ -1,0 +1,44 @@
+# Build outputs
+build/
+out/
+target/
+.gradle/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Environment and secrets — never commit real values
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+secrets/
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+mobile/ios/
+mobile/android/
+*.tsbuildinfo
+coverage/
+npm-debug.log*
+yarn-error.log*
+
+# Logs
+*.log
+logs/
+
+# Local data exports
+exports/
+*.sqlite
+*.db

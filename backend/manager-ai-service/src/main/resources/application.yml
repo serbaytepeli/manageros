@@ -1,0 +1,66 @@
+server:
+  port: ${MANAGEROS_AI_PORT:8081}
+  shutdown: graceful
+  tomcat:
+    max-swallow-size: 17MB
+
+spring:
+  application:
+    name: manager-ai-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    default-property-inclusion: always
+    deserialization:
+      fail-on-unknown-properties: false
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+springdoc:
+  api-docs:
+    enabled: ${MANAGEROS_API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${MANAGEROS_API_DOCS_ENABLED:false}
+
+logging:
+  level:
+    root: INFO
+    # Provider HTTP clients must never log request or response bodies (they contain pseudonymised notes).
+    okhttp3: WARN
+    com.anthropic: WARN
+
+manageros:
+  ai:
+    internal-secret: ${MANAGEROS_INTERNAL_SECRET}
+    signature-max-skew: PT5M
+    # deterministic (local rules, default) | anthropic | openai
+    provider: ${MANAGEROS_AI_PROVIDER:deterministic}
+    # none (default) | simulated (dev only) | openai
+    speech-provider: ${MANAGEROS_SPEECH_PROVIDER:none}
+    allow-simulated: ${MANAGEROS_AI_ALLOW_SIMULATED:false}
+    max-body-bytes: 16777216
+    anthropic:
+      api-key: ${MANAGEROS_ANTHROPIC_API_KEY:}
+      model: ${MANAGEROS_ANTHROPIC_MODEL:claude-opus-5-5}
+      effort: ${MANAGEROS_ANTHROPIC_EFFORT:medium}
+      max-tokens: 16000
+      timeout: PT80S
+      refusal-fallback: ${MANAGEROS_ANTHROPIC_REFUSAL_FALLBACK:true}
+    openai:
+      api-key: ${MANAGEROS_OPENAI_API_KEY:}
+      model: ${MANAGEROS_OPENAI_MODEL:gpt-4.1}
+      transcription-model: ${MANAGEROS_OPENAI_TRANSCRIPTION_MODEL:whisper-1}
+      base-url: ${MANAGEROS_OPENAI_BASE_URL:https://api.openai.com}
+      timeout: PT80S

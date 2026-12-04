@@ -1,0 +1,12 @@
+{
+  "categories": [
+    {"key": "C1", "label": "Kritik Konular", "items": [{"ref": "G1", "title": "Ödeme servisi kapasitesi", "status": "AT_RISK", "priority": "CRITICAL", "date": "2026-03-09", "carriedForward": true, "noRecentUpdate": true}]},
+    {"key": "C2", "label": "Proje Durumu", "items": [{"ref": "G2", "title": "Mobil sürüm 3.2", "status": "ON_TRACK", "priority": "NORMAL", "date": "2026-03-10", "targetDate": "2026-03-30", "carriedForward": false, "noRecentUpdate": false}]},
+    {"key": "C3", "label": "Diğer Konular", "items": []}
+  ],
+  "followUpUpdates": [{"ref": "F1", "title": "Bütçe onayı", "status": "COMPLETED", "priority": "HIGH", "updatesInPeriod": [{"type": "STATUS_CHANGED", "status": "COMPLETED"}]}],
+  "achievements": [{"ref": "A1", "title": "CI süresi düştü", "date": "2026-03-05", "result": "Build süresi %40 azaldı", "metrics": [], "impactCategories": [], "teamMembers": []}],
+  "strategicIdeas": [{"ref": "S1", "title": "Self-servis raporlama", "status": "UNDER_EVALUATION", "timeHorizon": "ONE_YEAR", "tags": []}],
+  "previousPeriod": {"start": "2026-03-02", "end": "2026-03-08", "itemCount": 4, "resolvedCount": 2, "carriedForwardCount": 1},
+  "currentItemCount": 2
+}

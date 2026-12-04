@@ -1,0 +1,18 @@
+# Production profile: no development defaults. Missing secrets cause startup failure.
+server:
+  forward-headers-strategy: framework
+
+springdoc:
+  api-docs:
+    enabled: ${MANAGEROS_API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${MANAGEROS_API_DOCS_ENABLED:false}
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+manageros:
+  api-docs:
+    public: false

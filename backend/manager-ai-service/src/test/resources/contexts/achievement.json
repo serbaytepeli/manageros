@@ -1,0 +1,7 @@
+{
+  "achievement": {"ref": "A1", "title": "Ödeme altyapısı yenilendi", "description": "Eski ödeme altyapısı yenilendi", "date": "2026-02-15",
+    "problem": "Sık kesinti yaşanıyordu", "actions": "Kademeli geçiş yapıldı", "result": "Kesinti oranı %70 azaldı",
+    "teamContribution": "EMPLOYEE_A ve EMPLOYEE_B geçişi yürüttü", "impactCategories": ["Risk Azaltma"],
+    "metrics": [{"name": "Kesinti", "value": "-70", "unit": "%"}], "teamMembers": ["EMPLOYEE_A", "EMPLOYEE_B"]},
+  "missingInformation": ["MANAGER_CONTRIBUTION", "EVIDENCE"]
+}
