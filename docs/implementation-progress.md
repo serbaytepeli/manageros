@@ -23,7 +23,19 @@ nothing is marked as passing unless it was executed.
 - AI report writer expected `coverage.monthlyDistribution` as an object; the core sends an array → fixed and
   covered by the fixture.
 
+## Milestone 2 — Core service tests
+
+| Suite | Result | Command |
+|---|---|---|
+| Core unit tests (pseudonymizer, AES-GCM field encryption incl. tamper/rotation, request signing, name redaction) | **15 passed, 0 failed** | `./gradlew :manager-core-service:test` |
+| Core integration tests (Testcontainers PostgreSQL 16 + mock AI service) | **13 passed, 0 failed** | `./gradlew :manager-core-service:integrationTest` |
+
+Integration coverage: Flyway applied, generic login errors, refresh rotation + reuse detection revokes the session,
+logout invalidates access tokens, cross-user isolation, encryption at rest, idempotency replay/conflict,
+follow-up lifecycle with optimistic locking, agenda carry-forward, report pseudonymisation (no real names sent
+to the AI service) and rejection of invalid AI references, permanent member deletion, account deletion, export
+isolation.
+
 ## Next
-- Core unit and Testcontainers integration tests
 - Mobile app (Expo SDK 58)
 - Docker, CI, documentation
