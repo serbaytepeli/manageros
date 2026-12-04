@@ -24,6 +24,9 @@ updates:
       # eslint-config-expo (eslint-plugin-react 7.x) does not support ESLint 10 yet.
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
+      # TypeScript 7 (native compiler) has no JS API yet; typescript-eslint and Expo tooling require 6.x.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directories: ["/backend/manager-core-service", "/backend/manager-ai-service"]
     schedule:
