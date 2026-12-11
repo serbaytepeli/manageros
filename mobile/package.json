@@ -6,7 +6,7 @@
     "@expo/vector-icons": "^15.0.2",
     "@hookform/resolvers": "^7.0.10",
     "@noble/ciphers": "^2.4.0",
-    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query": "^5.108.6",
     "expo": "~58.1.1",
     "expo-audio": "~58.0.12",
     "expo-constants": "~58.0.16",
