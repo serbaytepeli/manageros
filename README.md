@@ -31,10 +31,14 @@ default and also in English.
 - **Weekly executive agenda**: categories, project status, business impact, carry-forward to next week.
 - **Achievements and strategy**: record outcomes, develop ideas with
   five strategy modes (for example roadmap builder), and turn a delivered idea into an achievement.
-- **Smart Capture**: type or dictate a free-form note. ManagerOS proposes structured records (observation,
-  follow-up, agenda item, achievement, idea). Nothing is saved until the manager confirms each one.
+- **Voice-first Smart Capture**: speak or type a free-form note, for example *"Ahmet'e ithalat işlemleriyle
+  ilgili cumaya kadar bitirmesi gereken bir görev verdim."* ManagerOS proposes the records: follow-ups with
+  person, due date and explicit reminders, observations, agenda items, achievements, ideas, and completing
+  or rescheduling an existing follow-up. They are shown in a compact preview and saved with one
+  confirmation. A microphone button is on every main tab. See [docs/voice-capture.md](docs/voice-capture.md).
 - **AI Communication Coach**: rewrite a message to be clearer, more concise, more professional or warmer.
-- **Daily briefing**: deterministic summary (overdue follow-ups, today's items, members without recent notes).
+- **Daily briefing and dashboard**: deterministic summary with critical and most-overdue items first. The
+  dashboard cards open the matching filtered list. Pull-to-refresh shows the last update time.
 - **Privacy**: biometric app lock, encrypted on-device drafts, generic lock-screen notifications, full data
   export, per-member permanent deletion, account deletion.
 
@@ -85,6 +89,7 @@ See [docs/testing.md](docs/testing.md).
 - [Architecture](docs/architecture.md)
 - [Security and privacy](docs/security-and-privacy.md)
 - [AI design and configuration](docs/ai.md)
+- [Voice-first capture and dashboard](docs/voice-capture.md)
 - [API](docs/api.md)
 - [Mobile setup (iPhone)](docs/mobile-setup.md)
 - [Demo data](docs/demo-data.md)

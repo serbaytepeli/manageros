@@ -29,9 +29,13 @@ public final class AiContracts {
     public record LabelledKey(String key, String label, String role) {
     }
 
+    /** An open follow-up the note may refer to; {@code title} is pseudonymised and {@code key} is F1, F2 … */
+    public record FollowUpRef(String key, String title, String employeeAlias, LocalDate dueDate) {
+    }
+
     public record CaptureRequest(String language, LocalDate today, String timeZone, String text,
                                  List<RosterEntry> team, List<LabelledKey> competencies,
-                                 List<LabelledKey> agendaCategories) {
+                                 List<LabelledKey> agendaCategories, List<FollowUpRef> openFollowUps) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -40,7 +44,9 @@ public final class AiContracts {
                                  List<String> competencyKeys, LocalDate dueDate, String dueDateText,
                                  boolean dateAmbiguous, String priority, String projectReference,
                                  List<String> impactCategories, String agendaCategoryKey, String timeHorizon,
-                                 Double confidence, List<String> clarifications) {
+                                 Double confidence, List<String> clarifications, LocalDate reminderDate,
+                                 String reminderTime, String reminderText, String targetFollowUpKey,
+                                 List<String> candidateFollowUpKeys) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

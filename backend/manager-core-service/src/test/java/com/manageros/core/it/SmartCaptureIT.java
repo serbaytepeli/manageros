@@ -1,0 +1,294 @@
+package com.manageros.core.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Voice-first Smart Capture through the real core service and PostgreSQL. The AI service is a mock that returns
+ * fixed structured output, so these tests check what the core does with it: employee resolution, follow-up
+ * references, reminders, confirmation, duplicate protection and tenant isolation.
+ */
+class SmartCaptureIT extends IntegrationTestBase {
+
+    private static final ZoneId ISTANBUL = ZoneId.of("Europe/Istanbul");
+    private static final String EXTRACT = "/internal/v1/capture/extract";
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private static String record(String type, String alias, String title, LocalDate due, String extra) {
+        return """
+                {"type":"%s","sourceText":"s","title":"%s","description":null,"employeeAlias":%s,
+                 "employeeMention":null,"sentiment":%s,"competencyKeys":[],"dueDate":%s,"dueDateText":null,
+                 "dateAmbiguous":false,"priority":"NORMAL","projectReference":null,"impactCategories":[],
+                 "agendaCategoryKey":null,"timeHorizon":null,"confidence":0.9,"clarifications":[]%s}"""
+                .formatted(type, title, alias == null ? "null" : "\"" + alias + "\"",
+                        "OBSERVATION".equals(type) ? "\"POSITIVE\"" : "null",
+                        due == null ? "null" : "\"" + due + "\"", extra == null ? "" : "," + extra);
+    }
+
+    private static void aiReturns(String... records) {
+        AI_RESPONSES.put(EXTRACT, "{\"records\":[" + String.join(",", records) + "],\"usage\":{\"provider\":\"deterministic\","
+                + "\"model\":\"rules\",\"simulated\":true},\"promptVersion\":\"capture-extract@v2\"}");
+    }
+
+    private JsonNode lastExtractRequest() throws Exception {
+        RecordedRequest r = AI_REQUESTS.stream().filter(x -> EXTRACT.equals(x.getPath())).reduce((a, b) -> b).orElseThrow();
+        return mapper.readTree(r.getBody().clone().readString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode analyze(Session s, String text) throws Exception {
+        return call(post("/api/v1/smart-capture/analyze", s, Map.of("text", text, "language", "tr")), 201);
+    }
+
+    @Test
+    void primaryScenarioPreparesAndSavesAFollowUpWithOneConfirmation() throws Exception {
+        Session s = register();
+        UUID ahmet = createMember(s, "Ahmet", "Yılmaz");
+        createMember(s, "Mehmet", "Kaya");
+        LocalDate friday = LocalDate.now(ISTANBUL).plusDays(2);
+        aiReturns(record("FOLLOW_UP", "EMPLOYEE_A", "İthalat işlemlerini tamamla", friday, null));
+
+        JsonNode draft = analyze(s, "Ahmet'e ithalat işlemleriyle ilgili cumaya kadar bitirmesi gereken bir görev verdim.");
+
+        // Names never leave the core service; open follow-ups are not sent for a plain new task.
+        JsonNode sent = lastExtractRequest();
+        assertThat(sent.path("text").asString()).doesNotContain("Ahmet").contains("EMPLOYEE_A");
+        assertThat(sent.path("openFollowUps").size()).isZero();
+        assertThat(sent.path("timeZone").asString()).isEqualTo("Europe/Istanbul");
+
+        JsonNode p = draft.path("proposals").get(0);
+        assertThat(p.path("type").asString()).isEqualTo("FOLLOW_UP");
+        assertThat(p.path("teamMemberId").asString()).isEqualTo(ahmet.toString());
+        assertThat(p.path("teamMemberName").asString()).isEqualTo("Ahmet Yılmaz");
+        assertThat(p.path("dueDate").asString()).isEqualTo(friday.toString());
+        assertThat(p.path("needsClarification").asBoolean()).isFalse();
+        assertThat(p.path("reminderAt").isNull()).isTrue();
+
+        Map<String, Object> confirm = Map.of("records", List.of(Map.of("type", "FOLLOW_UP", "proposalId", "p1",
+                "followUp", Map.of("title", "İthalat işlemlerini tamamla", "teamMemberId", ahmet, "priority", "NORMAL",
+                        "dueDate", friday.toString(), "recurrence", "NONE", "remindUntilCompleted", false))));
+        String path = "/api/v1/smart-capture/drafts/" + draft.path("id").asString() + "/confirm";
+        JsonNode first = call(post(path, s, confirm).header("Idempotency-Key", "confirm-1"), 200);
+        // A retried request (same key, e.g. after a network timeout) replays the result instead of saving twice.
+        JsonNode retry = call(post(path, s, confirm).header("Idempotency-Key", "confirm-1"), 200);
+        assertThat(retry.path("created").get(0).path("id").asString()).isEqualTo(first.path("created").get(0).path("id").asString());
+        // A second tap with a new key cannot confirm the same draft again.
+        JsonNode again = call(post(path, s, confirm).header("Idempotency-Key", "confirm-2"), 409);
+        assertThat(again.path("code").asString()).isEqualTo("draft-not-pending");
+        assertThat(jdbc.queryForObject("select count(*) from follow_ups where owner_id = ?", Integer.class, s.userId())).isEqualTo(1);
+
+        JsonNode counts = call(get("/api/v1/follow-ups/counts", s), 200);
+        JsonNode upcoming = call(get("/api/v1/follow-ups?view=UPCOMING", s), 200);
+        assertThat(upcoming.path("items").size()).isEqualTo(counts.path("upcoming").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void explicitReminderBecomesAnInstantInTheManagersTimeZone() throws Exception {
+        Session s = register();
+        createMember(s, "Ahmet", "Yılmaz");
+        LocalDate thursday = LocalDate.now(ISTANBUL).plusDays(1);
+        aiReturns(record("FOLLOW_UP", "EMPLOYEE_A", "İthalat işlemlerini tamamla", thursday.plusDays(1),
+                "\"reminderDate\":\"" + thursday + "\",\"reminderTime\":\"09:00\",\"reminderText\":\"perşembe sabahı saat dokuzda\""));
+        JsonNode p = analyze(s, "Ahmet cuma günü ithalat işlemlerini tamamlasın, perşembe sabahı saat dokuzda bana hatırlat.")
+                .path("proposals").get(0);
+        Instant expected = LocalDateTime.of(thursday, java.time.LocalTime.of(9, 0)).atZone(ISTANBUL).toInstant();
+        assertThat(Instant.parse(p.path("reminderAt").asString())).isEqualTo(expected);
+        assertThat(p.path("needsClarification").asBoolean()).isFalse();
+    }
+
+    @Test
+    void reminderInThePastIsFlaggedNotSaved() throws Exception {
+        Session s = register();
+        LocalDate yesterday = LocalDate.now(ISTANBUL).minusDays(1);
+        aiReturns(record("FOLLOW_UP", null, "Raporu gönder", LocalDate.now(ISTANBUL).plusDays(3),
+                "\"reminderDate\":\"" + yesterday + "\",\"reminderTime\":\"09:00\",\"reminderText\":\"dün saat 9\""));
+        JsonNode p = analyze(s, "Raporu gönder, dün saat 9'da hatırlat.").path("proposals").get(0);
+        assertThat(p.path("reminderAt").isNull()).isTrue();
+        assertThat(p.path("clarifications").toString()).contains("REMINDER_IN_PAST");
+    }
+
+    @Test
+    void ambiguousAndUnknownEmployeesAreNeverAssigned() throws Exception {
+        Session s = register();
+        createMember(s, "Ayşe", "Demir");
+        createMember(s, "Ayşe", "Kara");
+        aiReturns(record("FOLLOW_UP", null, "Analizi tamamla", null, null));
+        JsonNode p = analyze(s, "Ayşe'ye analizi tamamlamasını söyledim.").path("proposals").get(0);
+        assertThat(lastExtractRequest().path("text").asString()).contains("AMBIGUOUS_PERSON_1").doesNotContain("Ayşe");
+        // The mock's sourceText is plain, so the core finds the ambiguity token in the pseudonymised request.
+        assertThat(p.path("teamMemberId").isNull()).isTrue();
+
+        aiReturns("""
+                {"type":"FOLLOW_UP","sourceText":"AMBIGUOUS_PERSON_1 analizi","title":"Analizi tamamla","description":null,
+                 "employeeAlias":null,"employeeMention":null,"sentiment":null,"competencyKeys":[],"dueDate":null,
+                 "dueDateText":null,"dateAmbiguous":false,"priority":"NORMAL","projectReference":null,"impactCategories":[],
+                 "agendaCategoryKey":null,"timeHorizon":null,"confidence":0.9,"clarifications":[]}""");
+        JsonNode ambiguous = analyze(s, "Ayşe'ye analizi tamamlamasını söyledim.").path("proposals").get(0);
+        assertThat(ambiguous.path("candidateMembers").size()).isEqualTo(2);
+        assertThat(ambiguous.path("clarifications").toString()).contains("AMBIGUOUS_EMPLOYEE");
+
+        aiReturns("""
+                {"type":"FOLLOW_UP","sourceText":"s","title":"Raporu hazırla","description":null,"employeeAlias":"EMPLOYEE_Z",
+                 "employeeMention":"Zeynep","sentiment":null,"competencyKeys":[],"dueDate":null,"dueDateText":null,
+                 "dateAmbiguous":false,"priority":"NORMAL","projectReference":null,"impactCategories":[],
+                 "agendaCategoryKey":null,"timeHorizon":null,"confidence":0.9,"clarifications":[]}""");
+        JsonNode unknown = analyze(s, "Zeynep'e raporu hazırlamasını söyledim.").path("proposals").get(0);
+        assertThat(unknown.path("teamMemberId").isNull()).isTrue();
+        assertThat(unknown.path("unresolvedMention").asString()).isEqualTo("Zeynep");
+        assertThat(unknown.path("clarifications").toString()).contains("UNKNOWN_EMPLOYEE");
+    }
+
+    private UUID createFollowUp(Session s, String title, UUID member, LocalDate due, Instant reminderAt) throws Exception {
+        Map<String, Object> body = new java.util.HashMap<>(Map.of("title", title, "priority", "NORMAL"));
+        if (member != null) {
+            body.put("teamMemberId", member);
+        }
+        if (due != null) {
+            body.put("dueDate", due.toString());
+        }
+        if (reminderAt != null) {
+            body.put("reminderAt", reminderAt.toString());
+        }
+        return UUID.fromString(call(post("/api/v1/follow-ups", s, body), 201).path("id").asString());
+    }
+
+    @Test
+    void completesAnExistingFollowUpAfterConfirmation() throws Exception {
+        Session s = register();
+        UUID target = createFollowUp(s, "Lisans yenileme onayı", null, LocalDate.now(ISTANBUL).plusDays(5), null);
+        createFollowUp(s, "Sprint retrosu", null, null, null);
+        aiReturns(record("COMPLETE_FOLLOW_UP", null, "Lisans yenileme onayı tamamlandı", null, "\"targetFollowUpKey\":\"F1\""));
+
+        JsonNode draft = analyze(s, "Lisans yenileme onayı tamamlandı.");
+        JsonNode sent = lastExtractRequest().path("openFollowUps");
+        assertThat(sent.size()).isEqualTo(2);
+        String keyOfTarget = null;
+        for (JsonNode ref : sent) {
+            if ("Lisans yenileme onayı".equals(ref.path("title").asString())) {
+                keyOfTarget = ref.path("key").asString();
+            }
+        }
+        assertThat(keyOfTarget).isNotNull();
+        aiReturns(record("COMPLETE_FOLLOW_UP", null, "Lisans yenileme onayı tamamlandı", null,
+                "\"targetFollowUpKey\":\"" + keyOfTarget + "\""));
+        draft = analyze(s, "Lisans yenileme onayı tamamlandı.");
+        JsonNode p = draft.path("proposals").get(0);
+        assertThat(p.path("type").asString()).isEqualTo("COMPLETE_FOLLOW_UP");
+        assertThat(p.path("targetFollowUp").path("id").asString()).isEqualTo(target.toString());
+        assertThat(p.path("needsClarification").asBoolean()).isFalse();
+
+        call(post("/api/v1/smart-capture/drafts/" + draft.path("id").asString() + "/confirm", s,
+                Map.of("records", List.of(Map.of("type", "COMPLETE_FOLLOW_UP", "proposalId", "p1",
+                        "followUpAction", Map.of("followUpId", target))))), 200);
+        assertThat(call(get("/api/v1/follow-ups/" + target, s), 200).path("followUp").path("status").asString())
+                .isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void unknownFollowUpKeyIsReportedInsteadOfGuessed() throws Exception {
+        Session s = register();
+        createFollowUp(s, "Lisans yenileme onayı", null, null, null);
+        aiReturns(record("COMPLETE_FOLLOW_UP", null, "x", null, "\"targetFollowUpKey\":\"F42\""));
+        JsonNode p = analyze(s, "Bütçe onayı tamamlandı.").path("proposals").get(0);
+        assertThat(p.path("targetFollowUp").isNull()).isTrue();
+        assertThat(p.path("clarifications").toString()).contains("FOLLOW_UP_NOT_FOUND");
+    }
+
+    @Test
+    void reschedulingKeepsTheExistingReminderUnlessANewOneIsGiven() throws Exception {
+        Session s = register();
+        UUID ahmet = createMember(s, "Ahmet", "Yılmaz");
+        Instant reminder = Instant.now().plusSeconds(86_400).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        UUID target = createFollowUp(s, "İthalat işlemlerini tamamla", ahmet, LocalDate.now(ISTANBUL).plusDays(2), reminder);
+        LocalDate monday = LocalDate.now(ISTANBUL).plusDays(5);
+        aiReturns(record("RESCHEDULE_FOLLOW_UP", "EMPLOYEE_A", "x", monday, "\"targetFollowUpKey\":\"F1\""));
+        JsonNode draft = analyze(s, "Ahmet'in ithalat işlemleri görevini pazartesiye ötele.");
+        JsonNode ref = lastExtractRequest().path("openFollowUps").get(0);
+        assertThat(ref.path("employeeAlias").asString()).isEqualTo("EMPLOYEE_A");
+        JsonNode p = draft.path("proposals").get(0);
+        assertThat(p.path("targetFollowUp").path("id").asString()).isEqualTo(target.toString());
+        assertThat(p.path("dueDate").asString()).isEqualTo(monday.toString());
+
+        call(post("/api/v1/smart-capture/drafts/" + draft.path("id").asString() + "/confirm", s,
+                Map.of("records", List.of(Map.of("type", "RESCHEDULE_FOLLOW_UP", "proposalId", "p1",
+                        "followUpAction", Map.of("followUpId", target, "dueDate", monday.toString()))))), 200);
+        JsonNode updated = call(get("/api/v1/follow-ups/" + target, s), 200).path("followUp");
+        assertThat(updated.path("dueDate").asString()).isEqualTo(monday.toString());
+        assertThat(Instant.parse(updated.path("reminderAt").asString())).isEqualTo(reminder);
+    }
+
+    @Test
+    void aManagerCannotCompleteOrRescheduleAnotherManagersFollowUp() throws Exception {
+        Session alice = register();
+        Session bob = register();
+        UUID alicesTask = createFollowUp(alice, "Lisans yenileme onayı", null, LocalDate.now(ISTANBUL).plusDays(3), null);
+
+        aiReturns(record("COMPLETE_FOLLOW_UP", null, "Lisans yenileme onayı tamamlandı", null, "\"targetFollowUpKey\":\"F1\""));
+        JsonNode bobsDraft = analyze(bob, "Lisans yenileme onayı tamamlandı.");
+        // Bob has no open follow-ups: nothing of Alice's is offered to the AI and no target is proposed.
+        assertThat(lastExtractRequest().path("openFollowUps").size()).isZero();
+        assertThat(bobsDraft.path("proposals").get(0).path("targetFollowUp").isNull()).isTrue();
+
+        String path = "/api/v1/smart-capture/drafts/" + bobsDraft.path("id").asString() + "/confirm";
+        call(post(path, bob, Map.of("records", List.of(Map.of("type", "COMPLETE_FOLLOW_UP",
+                "followUpAction", Map.of("followUpId", alicesTask))))), 404);
+        call(post(path, bob, Map.of("records", List.of(Map.of("type", "RESCHEDULE_FOLLOW_UP",
+                "followUpAction", Map.of("followUpId", alicesTask, "dueDate", LocalDate.now(ISTANBUL).plusDays(9).toString()))))), 404);
+        JsonNode untouched = call(get("/api/v1/follow-ups/" + alicesTask, alice), 200).path("followUp");
+        assertThat(untouched.path("status").asString()).isEqualTo("OPEN");
+        assertThat(untouched.path("dueDate").asString()).isEqualTo(LocalDate.now(ISTANBUL).plusDays(3).toString());
+
+        // Bob cannot read or confirm Alice's drafts either.
+        aiReturns(record("FOLLOW_UP", null, "Gizli görev", null, null));
+        JsonNode alicesDraft = analyze(alice, "Gizli görev");
+        call(get("/api/v1/smart-capture/drafts/" + alicesDraft.path("id").asString(), bob), 404);
+    }
+
+    @Test
+    void multipleRecordsAreConfirmedTogether() throws Exception {
+        Session s = register();
+        UUID ahmet = createMember(s, "Ahmet", "Yılmaz");
+        UUID mehmet = createMember(s, "Mehmet", "Kaya");
+        LocalDate friday = LocalDate.now(ISTANBUL).plusDays(2);
+        aiReturns(record("FOLLOW_UP", "EMPLOYEE_A", "İthalat işlemlerini tamamla", friday, null),
+                record("OBSERVATION", "EMPLOYEE_B", "Toplantıda çok iyi performans gösterdi", null, null));
+        JsonNode draft = analyze(s, "Ahmet cuma gününe kadar ithalat işlemlerini tamamlasın. Mehmet bugün toplantıda çok iyi performans gösterdi.");
+        assertThat(draft.path("proposals").size()).isEqualTo(2);
+        assertThat(draft.path("proposals").get(1).path("teamMemberId").asString()).isEqualTo(mehmet.toString());
+
+        JsonNode result = call(post("/api/v1/smart-capture/drafts/" + draft.path("id").asString() + "/confirm", s,
+                Map.of("records", List.of(
+                        Map.of("type", "FOLLOW_UP", "proposalId", "p1", "followUp", Map.of("title", "İthalat işlemlerini tamamla",
+                                "teamMemberId", ahmet, "priority", "NORMAL", "dueDate", friday.toString(), "remindUntilCompleted", false)),
+                        Map.of("type", "OBSERVATION", "proposalId", "p2", "observation", Map.of("teamMemberId", mehmet,
+                                "observedOn", LocalDate.now(ISTANBUL).toString(), "title", "Toplantıda çok iyi performans gösterdi",
+                                "originalText", "Mehmet bugün toplantıda çok iyi performans gösterdi.", "sentiment", "POSITIVE"))))), 200);
+        assertThat(result.path("created").size()).isEqualTo(2);
+    }
+
+    @Test
+    void discardedDraftCannotBeConfirmed() throws Exception {
+        Session s = register();
+        aiReturns(record("FOLLOW_UP", null, "Raporu gönder", null, null));
+        JsonNode draft = analyze(s, "Raporu gönder");
+        String id = draft.path("id").asString();
+        call(post("/api/v1/smart-capture/drafts/" + id + "/discard", s, Map.of()), 200);
+        call(post("/api/v1/smart-capture/drafts/" + id + "/confirm", s, Map.of("records", List.of(Map.of("type", "FOLLOW_UP",
+                "followUp", Map.of("title", "Raporu gönder", "priority", "NORMAL", "remindUntilCompleted", false))))), 409);
+        assertThat(jdbc.queryForObject("select count(*) from follow_ups where owner_id = ?", Integer.class, s.userId())).isZero();
+    }
+}

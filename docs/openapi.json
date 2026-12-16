@@ -724,6 +724,9 @@
           "followUp": {
             "$ref": "#/components/schemas/FollowUpRequest"
           },
+          "followUpAction": {
+            "$ref": "#/components/schemas/FollowUpActionRequest"
+          },
           "meetingNote": {
             "$ref": "#/components/schemas/MeetingNoteRequest"
           },
@@ -745,7 +748,9 @@
               "AGENDA_ITEM",
               "ACHIEVEMENT",
               "STRATEGIC_IDEA",
-              "MEETING_NOTE"
+              "MEETING_NOTE",
+              "COMPLETE_FOLLOW_UP",
+              "RESCHEDULE_FOLLOW_UP"
             ],
             "type": "string"
           }
@@ -919,7 +924,9 @@
               "AGENDA_ITEM",
               "ACHIEVEMENT",
               "STRATEGIC_IDEA",
-              "MEETING_NOTE"
+              "MEETING_NOTE",
+              "COMPLETE_FOLLOW_UP",
+              "RESCHEDULE_FOLLOW_UP"
             ],
             "type": "string"
           }
@@ -1138,6 +1145,45 @@
           "requests": {
             "format": "int64",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "FollowUpActionRequest": {
+        "properties": {
+          "dueDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "followUpId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reminderAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "followUpId"
+        ],
+        "type": "object"
+      },
+      "FollowUpCandidate": {
+        "properties": {
+          "dueDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "teamMemberName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -2104,6 +2150,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "candidateFollowUps": {
+            "items": {
+              "$ref": "#/components/schemas/FollowUpCandidate"
+            },
+            "type": "array"
+          },
           "candidateMembers": {
             "items": {
               "$ref": "#/components/schemas/MemberCandidate"
@@ -2155,11 +2207,21 @@
           "proposalId": {
             "type": "string"
           },
+          "reminderAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reminderText": {
+            "type": "string"
+          },
           "sentiment": {
             "type": "string"
           },
           "sourceText": {
             "type": "string"
+          },
+          "targetFollowUp": {
+            "$ref": "#/components/schemas/FollowUpCandidate"
           },
           "teamMemberId": {
             "format": "uuid",
@@ -2181,7 +2243,9 @@
               "AGENDA_ITEM",
               "ACHIEVEMENT",
               "STRATEGIC_IDEA",
-              "MEETING_NOTE"
+              "MEETING_NOTE",
+              "COMPLETE_FOLLOW_UP",
+              "RESCHEDULE_FOLLOW_UP"
             ],
             "type": "string"
           },
@@ -6895,5 +6959,11 @@
         ]
       }
     }
-  }
+  },
+  "servers": [
+    {
+      "description": "Generated server url",
+      "url": "http://localhost:8080"
+    }
+  ]
 }

@@ -67,6 +67,7 @@ public class LlmProvider implements AiProvider {
         input.set("team", mapper.valueToTree(request.teamOrEmpty()));
         input.set("competencies", mapper.valueToTree(request.competenciesOrEmpty()));
         input.set("agendaCategories", mapper.valueToTree(request.categoriesOrEmpty()));
+        input.set("openFollowUps", mapper.valueToTree(request.followUpsOrEmpty()));
         input.put("text", request.text());
         long start = System.nanoTime();
         ModelClient.Result result = client.completeJson(prompts.capture().text(), write(input), "capture_records", OutputSchemas.capture());

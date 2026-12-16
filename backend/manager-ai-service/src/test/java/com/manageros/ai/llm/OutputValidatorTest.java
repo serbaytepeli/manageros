@@ -19,7 +19,7 @@ class OutputValidatorTest {
         return new Contracts.CaptureRequest("tr", LocalDate.of(2026, 3, 11), "Europe/Istanbul", "x",
                 List.of(new Contracts.RosterEntry("EMPLOYEE_A", "DEVELOPER", "SENIOR")),
                 List.of(new Contracts.LabelledKey("K1", "İletişim", null)),
-                List.of(new Contracts.LabelledKey("C1", "Kritik", "CRITICAL_TOPICS")));
+                List.of(new Contracts.LabelledKey("C1", "Kritik", "CRITICAL_TOPICS")), List.of());
     }
 
     @Test
@@ -92,5 +92,65 @@ class OutputValidatorTest {
     void refineRequiresText() throws Exception {
         assertThatThrownBy(() -> OutputValidator.refine(mapper.readTree("{\"text\":\"  \"}"))).isInstanceOf(AiServiceException.class);
         assertThat(OutputValidator.refine(mapper.readTree("{\"text\":\" ok \"}"))).isEqualTo("ok");
+    }
+
+    private Contracts.CaptureRequest voiceRequest() {
+        return new Contracts.CaptureRequest("tr", LocalDate.of(2026, 12, 16), "Europe/Istanbul", "x",
+                List.of(new Contracts.RosterEntry("EMPLOYEE_A", "DEVELOPER", "SENIOR")), List.of(), List.of(),
+                List.of(new Contracts.FollowUpRef("F1", "Lisans yenileme onayı", null, null)));
+    }
+
+    private static String record(String fields) {
+        String base = """
+                "sourceText":"s","title":"t","description":null,"employeeAlias":"EMPLOYEE_A","employeeMention":null,
+                "sentiment":null,"competencyKeys":[],"dueDate":null,"dueDateText":null,"dateAmbiguous":false,
+                "priority":"NORMAL","projectReference":null,"impactCategories":[],"agendaCategoryKey":null,
+                "timeHorizon":null,"confidence":0.9,"clarifications":[],"reminderText":null,"reminderDate":null,
+                "reminderTime":null,"targetFollowUpKey":null,"candidateFollowUpKeys":[]""";
+        return "{\"records\":[{" + fields + "," + base.replaceAll("\\s*\\n\\s*", "") + "}]}";
+    }
+
+    @Test
+    void relativeDueDatesAreResolvedByTheDateEngineNotTheModel() throws Exception {
+        // The model computed the wrong Friday; the verbatim words win.
+        JsonNode root = mapper.readTree(record("\"type\":\"FOLLOW_UP\",\"dueDate\":\"2026-12-25\",\"dueDateText\":\"cumaya kadar\"")
+                .replace(",\"dueDate\":null,\"dueDateText\":null", ""));
+        var r = OutputValidator.capture(root, voiceRequest()).get(0);
+        assertThat(r.dueDate()).isEqualTo(LocalDate.of(2026, 12, 18));
+        assertThat(r.dateAmbiguous()).isFalse();
+    }
+
+    @Test
+    void reminderTimeIsNeverTakenFromTheModelWhenTheManagerDidNotSayIt() throws Exception {
+        JsonNode root = mapper.readTree(record("\"type\":\"FOLLOW_UP\",\"reminderText\":\"perşembe sabahı\","
+                + "\"reminderDate\":\"2026-12-17\",\"reminderTime\":\"09:00\"")
+                .replace(",\"reminderText\":null,\"reminderDate\":null,\"reminderTime\":null", ""));
+        var r = OutputValidator.capture(root, voiceRequest()).get(0);
+        assertThat(r.reminderTime()).isNull();
+        assertThat(r.reminderDate()).isNull();
+        assertThat(r.clarifications()).contains("REMINDER_TIME_REQUIRED");
+    }
+
+    @Test
+    void explicitReminderIsResolved() throws Exception {
+        JsonNode root = mapper.readTree(record("\"type\":\"FOLLOW_UP\",\"reminderText\":\"perşembe sabahı saat dokuzda\","
+                + "\"reminderDate\":null,\"reminderTime\":null")
+                .replace(",\"reminderText\":null,\"reminderDate\":null,\"reminderTime\":null", ""));
+        var r = OutputValidator.capture(root, voiceRequest()).get(0);
+        assertThat(r.reminderDate()).isEqualTo(LocalDate.of(2026, 12, 17));
+        assertThat(r.reminderTime()).isEqualTo("09:00");
+    }
+
+    @Test
+    void followUpKeysOutsideTheCatalogueAreRejected() throws Exception {
+        JsonNode root = mapper.readTree(record("\"type\":\"COMPLETE_FOLLOW_UP\",\"targetFollowUpKey\":\"F99\"")
+                .replace(",\"targetFollowUpKey\":null", ""));
+        var r = OutputValidator.capture(root, voiceRequest()).get(0);
+        assertThat(r.targetFollowUpKey()).isNull();
+        assertThat(r.clarifications()).contains("FOLLOW_UP_NOT_FOUND");
+
+        JsonNode ok = mapper.readTree(record("\"type\":\"COMPLETE_FOLLOW_UP\",\"targetFollowUpKey\":\"F1\"")
+                .replace(",\"targetFollowUpKey\":null", ""));
+        assertThat(OutputValidator.capture(ok, voiceRequest()).get(0).targetFollowUpKey()).isEqualTo("F1");
     }
 }

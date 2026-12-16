@@ -1,35 +1,51 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ComponentRef, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { newIdempotencyKey } from '../../../api/client';
 import { captureApi } from '../../../api/endpoints';
-import { invalidateRecords, useActiveTeam, useCategories } from '../../../api/queries';
-import type { CaptureDraft, Priority, RecordType, Sentiment } from '../../../api/types';
-import { buildConfirmRecords, initialEdit, MEMBER_REQUIRED, ProposalEdit, validateEdit } from '../../../capture/buildRecords';
+import { invalidateRecords, useActiveTeam, useAiStatus, useCategories } from '../../../api/queries';
+import type { CaptureDraft } from '../../../api/types';
+import { buildConfirmRecords, initialEdit, ProposalEdit, validateEdit } from '../../../capture/buildRecords';
+import { ProposalPreview } from '../../../capture/ProposalPreview';
 import { useVoiceCapture } from '../../../capture/useVoiceCapture';
-import { MemberPicker } from '../../../components/form';
-import { Body, Button, Card, Chip, Choice, Field, InlineError, Notice, Row, Screen, SectionTitle, Wrap } from '../../../components/ui';
+import { Body, Button, Field, InlineError, Notice, Row, Screen, SectionTitle } from '../../../components/ui';
 import { deleteDraft, loadDraft, saveDraft } from '../../../drafts/draftStore';
+import { spacing, usePalette } from '../../../theme';
 import { today } from '../../../utils/date';
 
 const DRAFT_ID = 'smart-capture';
-const TYPES: RecordType[] = ['OBSERVATION', 'FOLLOW_UP', 'AGENDA_ITEM', 'ACHIEVEMENT', 'STRATEGIC_IDEA', 'MEETING_NOTE'];
-const SENTIMENTS: Sentiment[] = ['POSITIVE', 'NEUTRAL', 'NEGATIVE'];
-const PRIORITIES: Priority[] = ['NORMAL', 'HIGH', 'CRITICAL'];
 
+function clock(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Voice-first Smart Capture: speak or type → understand → confirm → save. Voice and typed input go through the
+ * same analysis; nothing is saved until the manager confirms the compact preview once.
+ */
 export default function CaptureScreen() {
   const { t, i18n } = useTranslation();
+  const p = usePalette();
   const lang = i18n.language === 'en' ? 'en' : 'tr';
+  const params = useLocalSearchParams<{ voice?: string }>();
   const team = useActiveTeam();
   const categories = useCategories();
+  const ai = useAiStatus();
   const [text, setText] = useState('');
   const [draft, setDraft] = useState<CaptureDraft | null>(null);
   const [edits, setEdits] = useState<Record<string, ProposalEdit>>({});
+  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [transcriptSimulated, setTranscriptSimulated] = useState(false);
+  const [dictationHint, setDictationHint] = useState(false);
   const confirmKey = useRef<string>(newIdempotencyKey());
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const loaded = useRef(false);
+  const handledVoiceParam = useRef<string | undefined>(undefined);
 
   // Restore and autosave the unsent text, encrypted on the device.
   useEffect(() => {
@@ -48,134 +64,191 @@ export default function CaptureScreen() {
     return () => clearTimeout(handle);
   }, [text]);
 
+  const analyze = useMutation({
+    mutationFn: (input: string) => captureApi.analyze(input.trim(), lang),
+    onSuccess: (d) => {
+      setDraft(d);
+      setEditing(false);
+      setNotice(null);
+      confirmKey.current = newIdempotencyKey();
+      setEdits(Object.fromEntries(d.proposals.map((x) => [x.proposalId, initialEdit(x)])));
+    },
+  });
+
   const transcribe = useMutation({
     mutationFn: (uri: string) => captureApi.transcribe(uri, 'audio/m4a', lang),
     onSuccess: (r) => {
       setTranscriptSimulated(r.simulated);
-      setText((prev) => (prev.trim() ? `${prev.trim()}\n${r.text}` : r.text));
+      const spoken = r.text.trim();
+      if (!spoken) {
+        return;
+      }
+      const combined = text.trim() ? `${text.trim()}\n${spoken}` : spoken;
+      setText(combined);
+      // The transcript goes through exactly the same pipeline as typed text.
+      analyze.mutate(combined);
     },
   });
   const voice = useVoiceCapture(async (uri) => {
     await transcribe.mutateAsync(uri).catch(() => undefined);
   });
 
-  const analyze = useMutation({
-    mutationFn: () => captureApi.analyze(text.trim(), lang),
-    onSuccess: (d) => {
-      setDraft(d);
-      setNotice(null);
-      confirmKey.current = newIdempotencyKey();
-      setEdits(Object.fromEntries(d.proposals.map((p) => [p.proposalId, initialEdit(p)])));
-    },
-  });
+  const speechAvailable = ai.data?.speechAvailable ?? false;
+  const startVoice = () => {
+    setNotice(null);
+    if (!speechAvailable) {
+      // No server-side speech-to-text configured: the iOS keyboard's dictation key still gives real voice input.
+      setDictationHint(true);
+      inputRef.current?.focus();
+      return;
+    }
+    setDictationHint(false);
+    void voice.start();
+  };
 
-  const records = draft ? buildConfirmRecords(draft.proposals, edits, categories.data ?? [], today()) : [];
+  // The microphone button in the header opens this screen with ?voice=<nonce> and starts listening.
+  useEffect(() => {
+    if (params.voice && params.voice !== handledVoiceParam.current && ai.data && !draft) {
+      handledVoiceParam.current = params.voice;
+      startVoice();
+      router.setParams({ voice: undefined });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.voice, ai.data, draft]);
 
+  const allCategories = categories.data ?? [];
+  const members = team.data ?? [];
+  const records = draft ? buildConfirmRecords(draft.proposals, edits, allCategories, today()) : [];
+  const blocked = draft
+    ? draft.proposals.filter((x) => edits[x.proposalId]?.selected && validateEdit(edits[x.proposalId], allCategories).length > 0)
+    : [];
+
+  // Synchronous guard: a second tap before the re-render must not send a second request. The server also
+  // rejects a repeated confirm (same Idempotency-Key, and the draft is no longer pending).
+  const confirming = useRef(false);
   const confirm = useMutation({
     mutationFn: () => captureApi.confirm(draft!.id, records, confirmKey.current),
+    onSettled: () => {
+      confirming.current = false;
+    },
     onSuccess: async (r) => {
       setNotice(t('capture.created', { count: r.created.length }));
       setDraft(null);
       setEdits({});
+      setEditing(false);
       setText('');
+      setTranscriptSimulated(false);
       await deleteDraft(DRAFT_ID);
+      // Refreshes dashboard, follow-up lists and (through useReminderSync) the scheduled reminders.
       await invalidateRecords();
     },
   });
+  // Cancel drops the draft and the text; "edit text" drops the draft but keeps the text for correction.
   const discard = useMutation({
-    mutationFn: () => captureApi.discard(draft!.id),
-    onSettled: () => {
+    mutationFn: (_keepText: boolean) => captureApi.discard(draft!.id),
+    onSettled: (_r, _e, keepText) => {
       setDraft(null);
       setEdits({});
+      setEditing(false);
+      if (!keepText) {
+        setText('');
+        void deleteDraft(DRAFT_ID);
+      }
     },
   });
 
   const update = (id: string, patch: Partial<ProposalEdit>) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...patch } }));
-  const enabledCategories = (categories.data ?? []).filter((c) => c.enabled);
+  const busy = voice.state === 'processing' || transcribe.isPending || analyze.isPending;
+
+  if (draft) {
+    return (
+      <Screen>
+        <SectionTitle>{t('capture.preview')}</SectionTitle>
+        <Body muted testID="capture-transcript">{t('capture.youSaid', { text: draft.inputText })}</Body>
+        {draft.simulated ? <Notice tone="warning">{t('capture.simulated')}</Notice> : null}
+        {draft.proposals.length === 0 ? <Notice tone="warning">{t('capture.nothingFound')}</Notice> : null}
+        {draft.proposals.map((x) => {
+          const e = edits[x.proposalId];
+          return e ? (
+            <ProposalPreview key={x.proposalId} proposal={x} edit={e} issues={validateEdit(e, allCategories)}
+              team={members} categories={allCategories} editing={editing} onChange={(patch) => update(x.proposalId, patch)} />
+          ) : null;
+        })}
+        {blocked.length > 0 ? <Notice tone="warning">{t('capture.answerQuestions')}</Notice> : null}
+        <InlineError error={confirm.error ?? discard.error} />
+        <Button
+          label={records.length > 1 ? t('capture.confirmMany', { count: records.length }) : t('capture.confirm')}
+          disabled={records.length === 0 || blocked.length > 0}
+          loading={confirm.isPending} testID="capture-confirm"
+          onPress={() => {
+            if (!confirming.current) {
+              confirming.current = true;
+              confirm.mutate();
+            }
+          }}
+        />
+        <Row>
+          <View style={{ flex: 1 }}>
+            <Button variant="secondary" label={editing ? t('capture.doneEditing') : t('capture.edit')} onPress={() => setEditing(!editing)} testID="capture-edit" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button variant="ghost" label={t('common.cancel')} onPress={() => discard.mutate(false)} loading={discard.isPending} testID="capture-cancel" />
+          </View>
+        </Row>
+        {editing ? (
+          <Button variant="ghost" label={t('capture.editText')} onPress={() => discard.mutate(true)} testID="capture-edit-text" />
+        ) : null}
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
-      {!draft ? (
-        <>
-          <Field label={t('capture.title')} placeholder={t('capture.placeholder')} value={text} onChangeText={setText} multiline testID="capture-text" maxLength={6000} />
-          <Body muted>{t('capture.draftSaved')}</Body>
-          <Row>
-            <Button
-              variant="secondary" compact
-              label={voice.recording ? t('capture.stop') : t('capture.record')}
-              onPress={() => void (voice.recording ? voice.stop() : voice.start())}
-              loading={transcribe.isPending}
-              testID="capture-record"
-            />
-            {voice.recording ? <Body muted>{t('capture.recording', { seconds: voice.seconds })}</Body> : null}
-          </Row>
-          {voice.denied ? <Notice tone="warning">{t('capture.micDenied')}</Notice> : null}
-          {transcriptSimulated ? <Notice tone="warning">{t('capture.simulatedTranscript')}</Notice> : null}
-          <InlineError error={transcribe.error} />
-          <Button label={analyze.isPending ? t('capture.analyzing') : t('capture.analyze')} onPress={() => analyze.mutate()}
-            disabled={!text.trim()} loading={analyze.isPending} testID="capture-analyze" />
-          <InlineError error={analyze.error} />
-        </>
-      ) : (
-        <>
-          <SectionTitle>{t('capture.proposals')}</SectionTitle>
-          <Notice>{t('capture.proposalsHint')}</Notice>
-          {draft.simulated ? <Notice tone="warning">{t('capture.simulated')}</Notice> : null}
-          {draft.proposals.map((p) => {
-            const e = edits[p.proposalId];
-            if (!e) {
-              return null;
-            }
-            const issues = validateEdit(e, categories.data ?? []);
-            return (
-              <Card key={p.proposalId} testID={`proposal-${p.proposalId}`}>
-                <Row>
-                  <Chip label={e.selected ? '✓' : '○'} selected={e.selected} onPress={() => update(p.proposalId, { selected: !e.selected })} testID={`proposal-toggle-${p.proposalId}`} />
-                  <Body muted style={{ flex: 1, marginLeft: 8 }}>{t('capture.confidence', { value: Math.round(p.confidence * 100) })}</Body>
-                  {p.needsClarification ? <Chip label={t('capture.needsClarification')} tone="warning" /> : null}
-                </Row>
-                <Wrap>
-                  {TYPES.map((ty) => <Chip key={ty} label={t(`capture.types.${ty}`)} selected={e.type === ty} onPress={() => update(p.proposalId, { type: ty })} />)}
-                </Wrap>
-                <Field label={t('observations.titleField')} value={e.title} onChangeText={(v) => update(p.proposalId, { title: v })} error={issues.includes('title') ? t('common.required') : undefined} />
-                <Field label={t('followUps.description')} value={e.description} onChangeText={(v) => update(p.proposalId, { description: v })} multiline
-                  error={issues.includes('description') ? t('common.required') : undefined} />
-                {p.unresolvedMention ? <Notice tone="warning">{t('capture.unresolved', { name: p.unresolvedMention })}</Notice> : null}
-                {p.clarifications.map((c) => <Body key={c} muted>• {c}</Body>)}
-                {(MEMBER_REQUIRED.includes(e.type) || e.type === 'FOLLOW_UP' || e.teamMemberId) ? (
-                  <MemberPicker
-                    label={issues.includes('member') ? `${t('capture.selectMember')} *` : t('observations.member')}
-                    members={p.candidateMembers.length > 1 ? (team.data ?? []).filter((m) => p.candidateMembers.some((c) => c.id === m.id)) : team.data ?? []}
-                    value={e.teamMemberId}
-                    onChange={(v) => update(p.proposalId, { teamMemberId: v })}
-                    allowEmpty
-                  />
-                ) : null}
-                {e.type === 'OBSERVATION' ? (
-                  <Choice label={t('observations.sentiment')} options={SENTIMENTS} value={e.sentiment} onChange={(v) => v && update(p.proposalId, { sentiment: v })} labelFor={(s) => t(`sentiment.${s}`)} />
-                ) : null}
-                {e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM' ? (
-                  <Choice label={t('followUps.priority')} options={PRIORITIES} value={e.priority} onChange={(v) => v && update(p.proposalId, { priority: v })} labelFor={(x) => t(`priority.${x}`)} />
-                ) : null}
-                {e.type === 'AGENDA_ITEM' ? (
-                  <Choice label={t('capture.category')} options={enabledCategories.map((c) => c.id)} value={e.agendaCategoryId}
-                    onChange={(v) => update(p.proposalId, { agendaCategoryId: v })} labelFor={(id) => enabledCategories.find((c) => c.id === id)?.name ?? id} />
-                ) : null}
-                {e.type !== 'OBSERVATION' && e.type !== 'STRATEGIC_IDEA' ? (
-                  <Field label={t('followUps.dueDate')} placeholder="YYYY-MM-DD" value={e.dueDate} autoCapitalize="none"
-                    onChangeText={(v) => update(p.proposalId, { dueDate: v })} error={issues.includes('date') ? 'YYYY-MM-DD' : undefined}
-                    hint={p.dueDateText ? `“${p.dueDateText}”` : undefined} />
-                ) : null}
-              </Card>
-            );
+      <View style={{ alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md }}>
+        <Pressable
+          testID="capture-mic"
+          accessibilityRole="button"
+          accessibilityLabel={voice.recording ? t('capture.stop') : t('capture.record')}
+          accessibilityState={{ busy, disabled: busy }}
+          disabled={busy}
+          onPress={() => (voice.recording ? void voice.stop() : startVoice())}
+          style={({ pressed }) => ({
+            width: 88, height: 88, borderRadius: 44, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: voice.recording ? p.danger : p.primary, opacity: busy ? 0.6 : pressed ? 0.85 : 1,
           })}
-          <InlineError error={confirm.error ?? discard.error} />
-          <Button label={t('capture.confirmSelected', { count: records.length })} disabled={records.length === 0}
-            loading={confirm.isPending} onPress={() => confirm.mutate()} testID="capture-confirm" />
-          <Button variant="ghost" label={t('capture.discard')} onPress={() => discard.mutate()} loading={discard.isPending} />
-        </>
-      )}
+        >
+          {busy ? <ActivityIndicator color={p.onPrimary} />
+            : <Ionicons name={voice.recording ? 'stop' : 'mic'} size={40} color={p.onPrimary} />}
+        </Pressable>
+        <Body muted testID="capture-voice-status">
+          {voice.recording ? t('capture.listening', { time: clock(voice.seconds) })
+            : voice.state === 'processing' || transcribe.isPending ? t('capture.transcribing')
+              : analyze.isPending ? t('capture.analyzing') : t('capture.tapToSpeak')}
+        </Body>
+        {voice.recording ? (
+          <Row>
+            <Button compact label={t('capture.stopAndUse')} onPress={() => void voice.stop()} testID="capture-stop" />
+            <Button compact variant="ghost" label={t('common.cancel')} onPress={() => void voice.cancel()} testID="capture-cancel-recording" />
+          </Row>
+        ) : null}
+      </View>
+      {voice.denied ? <Notice tone="warning">{t('capture.micDenied')}</Notice> : null}
+      {voice.failed ? <Notice tone="danger">{t('capture.micFailed')}</Notice> : null}
+      {dictationHint ? <Notice>{t('capture.dictationHint')}</Notice> : null}
+      {transcriptSimulated ? <Notice tone="warning">{t('capture.simulatedTranscript')}</Notice> : null}
+      <InlineError error={transcribe.error} />
+
+      <Field
+        inputRef={inputRef}
+        label={t('capture.title')} placeholder={t('capture.placeholder')} value={text} onChangeText={setText}
+        multiline testID="capture-text" maxLength={6000}
+      />
+      <Body muted>{t('capture.draftSaved')}</Body>
+      <Button label={analyze.isPending ? t('capture.analyzing') : t('capture.analyze')} onPress={() => analyze.mutate(text)}
+        disabled={!text.trim() || busy} loading={analyze.isPending} testID="capture-analyze" />
+      <InlineError error={analyze.error} />
+      <Button variant="ghost" label={t('capture.manualEntry')} onPress={() => router.push('/follow-up/edit')} testID="capture-manual" />
     </Screen>
   );
 }

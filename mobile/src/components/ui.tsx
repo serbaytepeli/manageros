@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ComponentRef, ReactNode, Ref } from 'react';
 import {
   ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, TextInputProps, View,
   ViewStyle,
@@ -8,12 +8,13 @@ import { useTranslation } from 'react-i18next';
 import { errorKey } from '../api/errors';
 import { Palette, radius, spacing, usePalette } from '../theme';
 
-export function Screen({ children, refreshing, onRefresh, padded = true }: {
-  children: ReactNode; refreshing?: boolean; onRefresh?: () => void; padded?: boolean;
+export function Screen({ children, refreshing, onRefresh, padded = true, testID }: {
+  children: ReactNode; refreshing?: boolean; onRefresh?: () => void; padded?: boolean; testID?: string;
 }) {
   const p = usePalette();
   return (
     <ScrollView
+      testID={testID}
       style={{ flex: 1, backgroundColor: p.background }}
       contentContainerStyle={padded ? { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl * 2 } : undefined}
       keyboardShouldPersistTaps="handled"
@@ -52,11 +53,11 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
   );
 }
 
-export function Body({ children, muted, style, numberOfLines, selectable }: {
-  children: ReactNode; muted?: boolean; style?: object; numberOfLines?: number; selectable?: boolean;
+export function Body({ children, muted, style, numberOfLines, selectable, testID }: {
+  children: ReactNode; muted?: boolean; style?: object; numberOfLines?: number; selectable?: boolean; testID?: string;
 }) {
   const p = usePalette();
-  return <Text selectable={selectable} numberOfLines={numberOfLines} style={[styles.body, { color: muted ? p.textMuted : p.text }, style]}>{children}</Text>;
+  return <Text testID={testID} selectable={selectable} numberOfLines={numberOfLines} style={[styles.body, { color: muted ? p.textMuted : p.text }, style]}>{children}</Text>;
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -93,12 +94,15 @@ function buttonColors(p: Palette, v: ButtonVariant) {
   }
 }
 
-export function Field({ label, error, hint, ...props }: TextInputProps & { label: string; error?: string; hint?: string }) {
+export function Field({ label, error, hint, inputRef, ...props }: TextInputProps & {
+  label: string; error?: string; hint?: string; inputRef?: Ref<ComponentRef<typeof TextInput>>;
+}) {
   const p = usePalette();
   return (
     <View style={{ gap: spacing.xs }}>
       <Text style={[styles.label, { color: p.textMuted }]}>{label}</Text>
       <TextInput
+        ref={inputRef}
         accessibilityLabel={label}
         placeholderTextColor={p.textMuted}
         {...props}

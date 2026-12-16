@@ -14,8 +14,16 @@ import java.util.regex.Pattern;
  */
 public final class RelativeDateParser {
 
-    /** A parsed date expression. {@code date} is null when {@code ambiguous} is true. */
-    public record Result(LocalDate date, String text, boolean ambiguous) {
+    /**
+     * A parsed date expression. {@code date} is null when {@code ambiguous} is true. {@code start}/{@code end}
+     * locate the expression in the input ({@link Text#fold} keeps string length, so the offsets are valid for
+     * the original text too).
+     */
+    public record Result(LocalDate date, String text, boolean ambiguous, int start, int end) {
+
+        public Result(LocalDate date, String text, boolean ambiguous) {
+            this(date, text, ambiguous, -1, -1);
+        }
     }
 
     private static final Map<String, Integer> MONTHS = Map.ofEntries(
@@ -52,14 +60,20 @@ public final class RelativeDateParser {
     private static final Pattern MONTH_DAY = Pattern.compile("\\b" + MONTH_NAMES + "\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?");
     private static final Pattern IN_DAYS = Pattern.compile("\\b" + NUM + "\\s+gun\\s+(sonra|icinde|icerisinde)|\\b(?:in|within)\\s+" + NUM + "\\s+days?\\b");
     private static final Pattern IN_WEEKS = Pattern.compile("\\b" + NUM + "\\s+hafta\\s+(sonra|icinde|icerisinde)|\\b(?:in|within)\\s+" + NUM + "\\s+weeks?\\b");
-    private static final Pattern NEXT_WEEKDAY = Pattern.compile("\\b(haftaya|gelecek\\s+hafta|onumuzdeki\\s+hafta|next)\\s+" + DAY_NAMES);
-    private static final Pattern WEEKDAY = Pattern.compile("\\b(?:this\\s+|by\\s+|on\\s+|bu\\s+)?" + DAY_NAMES + "(?:'?[a-z]*)?\\b");
-    private static final Pattern TOMORROW = Pattern.compile("\\b(yarin|tomorrow)\\b");
+    /** Case suffixes a Turkish weekday can carry ("cumaya", "pazartesiye", "perşembe'ye"); keeps "pazarlama" out. */
+    private static final String DAY_SUFFIX = "(?:'?(?:ya|ye|a|e|yi|i|da|de|dan|den|ki|nin|si|leri|lari|s))?";
+    private static final Pattern NEXT_WEEKDAY = Pattern.compile("\\b(haftaya|gelecek\\s+hafta|onumuzdeki\\s+hafta|next)\\s+" + DAY_NAMES + DAY_SUFFIX + "\\b");
+    /** "gelecek pazartesi", "önümüzdeki cuma": the first such weekday after today. */
+    private static final Pattern UPCOMING_WEEKDAY = Pattern.compile("\\b(gelecek|onumuzdeki)\\s+" + DAY_NAMES + DAY_SUFFIX + "\\b");
+    private static final Pattern WEEKDAY = Pattern.compile("\\b(?:this\\s+|by\\s+|on\\s+|bu\\s+)?" + DAY_NAMES + DAY_SUFFIX + "\\b");
+    /** "haftaya" on its own: one week from today ("haftaya teslim edelim"). */
+    private static final Pattern IN_A_WEEK = Pattern.compile("\\b(haftaya)\\b");
+    private static final Pattern TOMORROW = Pattern.compile("\\b(yarin(?:'?(?:a|i|dan|da|ki))?|tomorrow)\\b");
     private static final Pattern DAY_AFTER = Pattern.compile("\\b(obur\\s*gun|ertesi\\s+gun|day\\s+after\\s+tomorrow)\\b");
-    private static final Pattern TODAY = Pattern.compile("\\b(bugun|today|tonight|bu\\s+aksam|gun\\s+sonuna\\s+kadar|end\\s+of\\s+(the\\s+)?day)\\b");
+    private static final Pattern TODAY = Pattern.compile("\\b(bugun(?:'?(?:e|u|den|de|ku))?|today|tonight|bu\\s+aksam|gun\\s+sonuna\\s+kadar|end\\s+of\\s+(the\\s+)?day)\\b");
     private static final Pattern END_OF_WEEK = Pattern.compile("\\b(hafta\\s+sonuna\\s+kadar|hafta\\s+bitmeden|bu\\s+hafta(\\s+icinde)?|end\\s+of\\s+(the\\s+|this\\s+)?week|this\\s+week)\\b");
     private static final Pattern END_OF_MONTH = Pattern.compile("\\b(ay\\s+sonu|ay\\s+sonuna\\s+kadar|ay\\s+bitmeden|end\\s+of\\s+(the\\s+|this\\s+)?month)\\b");
-    private static final Pattern VAGUE = Pattern.compile("\\b(haftaya|gelecek\\s+hafta|onumuzdeki\\s+hafta|gelecek\\s+ay|onumuzdeki\\s+ay|yakinda|ileride|bir\\s+ara|en\\s+kisa\\s+surede|musait\\s+oldugumda|next\\s+week|next\\s+month|soon|sometime|later|at\\s+some\\s+point|asap|when\\s+possible)\\b");
+    private static final Pattern VAGUE = Pattern.compile("\\b(gelecek\\s+hafta|onumuzdeki\\s+hafta|gelecek\\s+ay|onumuzdeki\\s+ay|yakinda|ileride|bir\\s+ara|en\\s+kisa\\s+surede|musait\\s+oldugumda|next\\s+week|next\\s+month|soon|sometime|later|at\\s+some\\s+point|asap|when\\s+possible)\\b");
 
     private RelativeDateParser() {
     }
@@ -70,63 +84,68 @@ public final class RelativeDateParser {
         Matcher m;
         if ((m = ISO.matcher(s)).find()) {
             LocalDate d = safeDate(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
-            return d == null ? new Result(null, m.group(), true) : new Result(d, m.group(), false);
+            return at(m, d, d == null);
         }
         if ((m = DAY_MONTH.matcher(s)).find()) {
-            return explicit(Integer.parseInt(m.group(1)), MONTHS.get(m.group(2)), m.group(3), today, m.group());
+            return explicit(Integer.parseInt(m.group(1)), MONTHS.get(m.group(2)), m.group(3), today, m);
         }
         if ((m = MONTH_DAY.matcher(s)).find()) {
-            return explicit(Integer.parseInt(m.group(2)), MONTHS.get(m.group(1)), m.group(3), today, m.group());
+            return explicit(Integer.parseInt(m.group(2)), MONTHS.get(m.group(1)), m.group(3), today, m);
         }
         if ((m = NUMERIC.matcher(s)).find()) {
-            return explicit(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), m.group(3), today, m.group());
+            return explicit(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), m.group(3), today, m);
         }
         if ((m = DAY_AFTER.matcher(s)).find()) {
-            return new Result(today.plusDays(2), m.group(), false);
+            return at(m, today.plusDays(2), false);
         }
         if ((m = TOMORROW.matcher(s)).find()) {
-            return new Result(today.plusDays(1), m.group(), false);
+            return at(m, today.plusDays(1), false);
         }
         if ((m = IN_DAYS.matcher(s)).find()) {
             int n = number(m.group(1) != null ? m.group(1) : m.group(3));
-            return new Result(today.plusDays(n), m.group(), false);
+            return at(m, today.plusDays(n), false);
         }
         if ((m = IN_WEEKS.matcher(s)).find()) {
             int n = number(m.group(1) != null ? m.group(1) : m.group(3));
-            return new Result(today.plusWeeks(n), m.group(), false);
+            return at(m, today.plusWeeks(n), false);
         }
         if ((m = NEXT_WEEKDAY.matcher(s)).find()) {
             DayOfWeek dow = DAYS.get(m.group(2));
             LocalDate nextWeekMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
-            return new Result(nextWeekMonday.with(TemporalAdjusters.nextOrSame(dow)), m.group(), false);
+            return at(m, nextWeekMonday.with(TemporalAdjusters.nextOrSame(dow)), false);
+        }
+        if ((m = UPCOMING_WEEKDAY.matcher(s)).find()) {
+            return at(m, today.with(TemporalAdjusters.next(DAYS.get(m.group(2)))), false);
         }
         if ((m = END_OF_MONTH.matcher(s)).find()) {
-            return new Result(today.with(TemporalAdjusters.lastDayOfMonth()), m.group(), false);
+            return at(m, today.with(TemporalAdjusters.lastDayOfMonth()), false);
         }
         if ((m = END_OF_WEEK.matcher(s)).find()) {
-            LocalDate friday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY));
-            return new Result(friday, m.group(), false);
+            return at(m, today.with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY)), false);
+        }
+        if ((m = IN_A_WEEK.matcher(s)).find()) {
+            return at(m, today.plusWeeks(1), false);
         }
         if ((m = VAGUE.matcher(s)).find()) {
-            return new Result(null, m.group(), true);
+            return at(m, null, true);
         }
         if ((m = TODAY.matcher(s)).find()) {
-            return new Result(today, m.group(), false);
+            return at(m, today, false);
         }
         if ((m = WEEKDAY.matcher(s)).find()) {
-            DayOfWeek dow = DAYS.get(m.group(1));
-            if (dow == today.getDayOfWeek()) {
-                // "Friday" said on a Friday could mean today or next week: ask instead of guessing.
-                return new Result(null, m.group(), true);
-            }
-            return new Result(today.with(TemporalAdjusters.next(dow)), m.group(), false);
+            // Nearest occurrence, today included: "cumaya kadar" said on a Friday means today.
+            return at(m, today.with(TemporalAdjusters.nextOrSame(DAYS.get(m.group(1)))), false);
         }
         return null;
     }
 
-    private static Result explicit(int day, Integer month, String yearText, LocalDate today, String matched) {
+    private static Result at(Matcher m, LocalDate date, boolean ambiguous) {
+        return new Result(ambiguous ? null : date, m.group(), ambiguous || date == null, m.start(), m.end());
+    }
+
+    private static Result explicit(int day, Integer month, String yearText, LocalDate today, Matcher m) {
         if (month == null) {
-            return new Result(null, matched, true);
+            return at(m, null, true);
         }
         if (yearText != null) {
             int year = Integer.parseInt(yearText);
@@ -134,16 +153,13 @@ public final class RelativeDateParser {
                 year += 2000;
             }
             LocalDate d = safeDate(year, month, day);
-            return d == null ? new Result(null, matched, true) : new Result(d, matched, false);
+            return at(m, d, d == null);
         }
         LocalDate d = safeDate(today.getYear(), month, day);
-        if (d == null) {
-            return new Result(null, matched, true);
-        }
-        if (d.isBefore(today.minusDays(30))) {
+        if (d != null && d.isBefore(today.minusDays(30))) {
             d = safeDate(today.getYear() + 1, month, day);
         }
-        return d == null ? new Result(null, matched, true) : new Result(d, matched, false);
+        return at(m, d, d == null);
     }
 
     private static LocalDate safeDate(int y, int m, int d) {

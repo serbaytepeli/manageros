@@ -18,10 +18,55 @@ const build = (p: Proposal, patch: Partial<ProposalEdit> = {}) =>
   buildConfirmRecords([p], { [p.proposalId]: { ...initialEdit(p), ...patch } }, [CATEGORY], '2026-12-04');
 
 describe('Smart Capture record building', () => {
-  it('selects confident proposals and leaves ambiguous ones unselected', () => {
+  it('selects confident proposals and leaves low-confidence ones unselected', () => {
     expect(initialEdit(proposal({})).selected).toBe(true);
-    expect(initialEdit(proposal({ needsClarification: true })).selected).toBe(false);
     expect(initialEdit(proposal({ confidence: 0.3 })).selected).toBe(false);
+  });
+
+  it('keeps a proposal with an open question selected but blocks it until answered', () => {
+    const p = proposal({ type: 'FOLLOW_UP', teamMemberId: null, needsClarification: true, clarifications: ['UNKNOWN_EMPLOYEE'], unresolvedMention: 'Zeynep' });
+    const e = initialEdit(p);
+    expect(e.selected).toBe(true);
+    expect(validateEdit(e, [CATEGORY])).toContain('member');
+    expect(build(p)).toEqual([]);
+    // Picking a person, or explicitly choosing "nobody", answers the question.
+    expect(build(p, { teamMemberId: MEMBER })).toHaveLength(1);
+    expect(build(p, { memberUnresolved: false })[0].followUp?.teamMemberId).toBeNull();
+  });
+
+  it('asks for a date when the spoken date was vague', () => {
+    const p = proposal({ type: 'FOLLOW_UP', dueDate: null, dueDateText: 'gelecek hafta', clarifications: ['AMBIGUOUS_DATE'] });
+    expect(validateEdit(initialEdit(p), [CATEGORY])).toContain('date');
+    expect(build(p, { dueDate: '2026-12-11' })[0].followUp?.dueDate).toBe('2026-12-11');
+    expect(build(p, { dateUnresolved: false })[0].followUp?.dueDate).toBeNull();
+  });
+
+  it('builds the primary voice scenario without inventing details', () => {
+    const p = proposal({ type: 'FOLLOW_UP', title: 'İthalat işlemlerini tamamla', description: null, dueDate: '2026-12-18', priority: null });
+    const [r] = build(p);
+    expect(r.followUp).toEqual({
+      title: 'İthalat işlemlerini tamamla', description: null, teamMemberId: MEMBER, projectReference: null,
+      priority: 'NORMAL', dueDate: '2026-12-18', reminderAt: null, recurrence: 'NONE', remindUntilCompleted: false,
+    });
+  });
+
+  it('passes an explicit reminder through unchanged', () => {
+    const [r] = build(proposal({ type: 'FOLLOW_UP', reminderAt: '2026-12-17T06:00:00Z' }));
+    expect(r.followUp?.reminderAt).toBe('2026-12-17T06:00:00Z');
+  });
+
+  it('completes or reschedules only an identified follow-up', () => {
+    const target = { id: 'f-9', title: 'Lisans yenileme onayı', teamMemberName: null, dueDate: '2026-12-20' };
+    const complete = proposal({ type: 'COMPLETE_FOLLOW_UP', teamMemberId: null, targetFollowUp: target });
+    expect(build(complete)).toEqual([{ type: 'COMPLETE_FOLLOW_UP', proposalId: 'p1', followUpAction: { followUpId: 'f-9' } }]);
+
+    const unknown = proposal({ type: 'COMPLETE_FOLLOW_UP', teamMemberId: null, clarifications: ['AMBIGUOUS_FOLLOW_UP'] });
+    expect(validateEdit(initialEdit(unknown), [CATEGORY])).toEqual(['target']);
+    expect(build(unknown, { targetFollowUpId: 'f-9' })).toHaveLength(1);
+
+    const move = proposal({ type: 'RESCHEDULE_FOLLOW_UP', teamMemberId: null, targetFollowUp: target, dueDate: '2026-12-21' });
+    expect(build(move)[0].followUpAction).toEqual({ followUpId: 'f-9', dueDate: '2026-12-21', reminderAt: null });
+    expect(build(move, { dueDate: '' })).toEqual([]);
   });
 
   it('builds an observation dated today', () => {

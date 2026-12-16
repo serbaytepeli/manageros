@@ -51,3 +51,35 @@ export function monthsAgo(value: ISODate, months: number): ISODate {
   d.setMonth(d.getMonth() - months);
   return toISODate(d);
 }
+
+/** Whole calendar days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: ISODate, to: ISODate): number {
+  return Math.round((parseISODate(to).getTime() - parseISODate(from).getTime()) / 86_400_000);
+}
+
+const locale = (language: string) => (language === 'en' ? 'en-GB' : 'tr-TR');
+
+/** "18 Aralık 2026, Cuma" / "18 December 2026, Friday": the date a voice capture resolved to. */
+export function formatLongDate(value: ISODate | null | undefined, language: string): string {
+  if (!value) {
+    return '—';
+  }
+  const d = parseISODate(value);
+  const date = d.toLocaleDateString(locale(language), { day: 'numeric', month: 'long', year: 'numeric' });
+  const weekday = d.toLocaleDateString(locale(language), { weekday: 'long' });
+  return `${date}, ${weekday}`;
+}
+
+/** Long date plus local wall-clock time of an instant, e.g. "17 Aralık 2026, Perşembe 09:00". */
+export function formatDateTime(instant: string | null | undefined, language: string): string {
+  if (!instant) {
+    return '—';
+  }
+  const d = new Date(instant);
+  return `${formatLongDate(toISODate(d), language)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Local time of day, "14:05". */
+export function formatTime(d: Date): string {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

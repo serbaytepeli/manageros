@@ -21,12 +21,21 @@ public final class CaptureDtos {
     private CaptureDtos() {
     }
 
-    public enum RecordType { OBSERVATION, FOLLOW_UP, AGENDA_ITEM, ACHIEVEMENT, STRATEGIC_IDEA, MEETING_NOTE }
+    /**
+     * Record types a capture can propose. COMPLETE_FOLLOW_UP and RESCHEDULE_FOLLOW_UP do not create a record:
+     * they change an existing open follow-up of the same manager after confirmation.
+     */
+    public enum RecordType { OBSERVATION, FOLLOW_UP, AGENDA_ITEM, ACHIEVEMENT, STRATEGIC_IDEA, MEETING_NOTE,
+        COMPLETE_FOLLOW_UP, RESCHEDULE_FOLLOW_UP }
 
     public record AnalyzeRequest(@NotBlank @Size(max = 6000) String text, @Pattern(regexp = "tr|en") String language) {
     }
 
     public record MemberCandidate(UUID id, String name) {
+    }
+
+    /** An existing open follow-up a proposal refers to (for completion or rescheduling). */
+    public record FollowUpCandidate(UUID id, String title, String teamMemberName, LocalDate dueDate) {
     }
 
     /** One AI-proposed record. Fields are suggestions; the manager edits and confirms each one explicitly. */
@@ -35,16 +44,26 @@ public final class CaptureDtos {
             UUID teamMemberId, String teamMemberName, List<MemberCandidate> candidateMembers, String unresolvedMention,
             String sentiment, List<UUID> competencyIds, LocalDate dueDate, String dueDateText, String priority,
             String projectReference, List<String> impactCategories, UUID agendaCategoryId, String timeHorizon,
-            double confidence, boolean needsClarification, List<String> clarifications) {
+            double confidence, boolean needsClarification, List<String> clarifications,
+            Instant reminderAt, String reminderText, FollowUpCandidate targetFollowUp,
+            List<FollowUpCandidate> candidateFollowUps) {
     }
 
     public record DraftResponse(UUID id, String status, String inputText, String language, List<Proposal> proposals,
                                 boolean simulated, String provider, String model, Instant createdAt, Instant expiresAt) {
     }
 
+    /**
+     * Completion or rescheduling of an existing follow-up. {@code dueDate} is required for rescheduling; a null
+     * {@code reminderAt} keeps the follow-up's current reminder.
+     */
+    public record FollowUpActionRequest(@NotNull UUID followUpId, LocalDate dueDate, Instant reminderAt) {
+    }
+
     public record ConfirmRecord(
             @NotNull RecordType type,
             @Size(max = 20) String proposalId,
+            @Valid FollowUpActionRequest followUpAction,
             @Valid ObservationRequest observation,
             @Valid FollowUpRequest followUp,
             @Valid AgendaItemRequest agendaItem,
