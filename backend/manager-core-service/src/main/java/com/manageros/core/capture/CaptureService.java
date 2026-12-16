@@ -32,6 +32,10 @@ import com.manageros.core.common.idempotency.IdempotencyService;
 import com.manageros.core.common.time.TimeService;
 import com.manageros.core.competency.Competency;
 import com.manageros.core.competency.CompetencyService;
+import com.manageros.core.capture.CaptureDtos.FollowUpCandidate;
+import com.manageros.core.followup.FollowUpDtos.CompleteRequest;
+import com.manageros.core.followup.FollowUpDtos.FollowUpResponse;
+import com.manageros.core.followup.FollowUpDtos.RescheduleRequest;
 import com.manageros.core.followup.FollowUpService;
 import com.manageros.core.meeting.MeetingNote;
 import com.manageros.core.meeting.MeetingNoteService;
@@ -43,9 +47,13 @@ import com.manageros.core.team.TeamService;
 import com.manageros.core.user.PreferencesService;
 import com.manageros.core.user.UserPreferences;
 import java.io.IOException;
+import java.text.Normalizer;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -75,6 +83,16 @@ public class CaptureService {
     private static final Set<String> SENTIMENTS = Set.of("POSITIVE", "NEGATIVE", "NEUTRAL");
     private static final Set<String> PRIORITIES = Set.of("NORMAL", "HIGH", "CRITICAL");
     private static final Set<String> HORIZONS = Set.of("THREE_TO_SIX_MONTHS", "ONE_YEAR", "ONE_TO_THREE_YEARS");
+    /**
+     * Open follow-up titles are sent to the AI only when the note looks like it completes or reschedules one
+     * (data minimisation). Stems are matched on accent-folded, lower-cased text.
+     */
+    private static final List<String> FOLLOW_UP_REFERENCE_HINTS = List.of("tamamland", "tamamladi", "tamamladik",
+            "bitti", "bitirdi", "bitirildi", "halledildi", "hallettik", "kapandi", "kapatildi", "cozuldu", "yapildi",
+            "gonderildi", "onaylandi", "otele", "ertele", "kaydir", "uzat", "sonraya al", "done", "complete",
+            "finished", "closed", "resolved", "postpone", "reschedule", "push", "move");
+    private static final int MAX_FOLLOW_UP_REFS = 60;
+    private static final Set<RecordType> FOLLOW_UP_ACTIONS = Set.of(RecordType.COMPLETE_FOLLOW_UP, RecordType.RESCHEDULE_FOLLOW_UP);
     private static final Set<String> MIME_TYPES = Set.of("audio/m4a", "audio/x-m4a", "audio/mp4", "audio/aac",
             "audio/mpeg", "audio/wav", "audio/x-wav", "audio/webm", "audio/3gpp", "audio/ogg");
 
@@ -170,8 +188,22 @@ public class CaptureService {
                     : Labels.of(c.getCode(), language), c.getCode()));
         }
         String pseudonymized = pseudo.pseudonymize(text);
+        Map<String, FollowUpResponse> followUpKeys = new HashMap<>();
+        List<AiContracts.FollowUpRef> followUpRefs = new ArrayList<>();
+        if (mentionsExistingFollowUp(text)) {
+            int fi = 0;
+            for (FollowUpResponse f : followUps.openFollowUps(ownerId)) {
+                if (fi >= MAX_FOLLOW_UP_REFS) {
+                    break;
+                }
+                String key = "F" + (++fi);
+                followUpKeys.put(key, f);
+                followUpRefs.add(new AiContracts.FollowUpRef(key, pseudo.pseudonymize(f.title()),
+                        f.teamMemberId() == null ? null : pseudo.aliasOf(f.teamMemberId()), f.dueDate()));
+            }
+        }
         AiContracts.CaptureRequest aiRequest = new AiContracts.CaptureRequest(language, today, zone.getId(),
-                pseudonymized, roster, competencyList, categoryList);
+                pseudonymized, roster, competencyList, categoryList, followUpRefs);
         AiContracts.CaptureResponse response = gateway.execute(ownerId, "SMART_CAPTURE",
                 Hashing.sha256Hex(pseudonymized), () -> client.extract(aiRequest), AiContracts.CaptureResponse::usage);
         if (response.records() == null) {
@@ -186,7 +218,7 @@ public class CaptureService {
                 .orElse(categoryKeys.values().stream().findFirst().orElse(null));
         for (AiContracts.ProposedRecord r : response.records()) {
             Proposal p = toProposal("p" + (++index), r, pseudo, memberById, competencyKeys, categoryKeys,
-                    defaultCategory, today);
+                    defaultCategory, today, followUpKeys, zone);
             if (p != null) {
                 proposals.add(p);
             }
@@ -204,7 +236,8 @@ public class CaptureService {
 
     Proposal toProposal(String id, AiContracts.ProposedRecord r, Pseudonymizer pseudo, Map<UUID, TeamMember> members,
                         Map<String, Competency> competencyKeys, Map<String, AgendaCategory> categoryKeys,
-                        AgendaCategory defaultCategory, LocalDate today) {
+                        AgendaCategory defaultCategory, LocalDate today, Map<String, FollowUpResponse> followUpKeys,
+                        ZoneId zone) {
         RecordType type;
         try {
             type = RecordType.valueOf(String.valueOf(r.type()).toUpperCase(Locale.ROOT));
@@ -251,8 +284,44 @@ public class CaptureService {
         if (r.dateAmbiguous() || (dueDate == null && r.dueDateText() != null && !r.dueDateText().isBlank())) {
             dueDate = null; // never silently assign an uncertain deadline
             clarifications.add("AMBIGUOUS_DATE");
-        } else if (dueDate != null && dueDate.isBefore(today) && type == RecordType.FOLLOW_UP) {
+        } else if (dueDate != null && dueDate.isBefore(today)
+                && (type == RecordType.FOLLOW_UP || type == RecordType.RESCHEDULE_FOLLOW_UP)) {
             clarifications.add("DATE_IN_PAST");
+        }
+        if (type == RecordType.RESCHEDULE_FOLLOW_UP && dueDate == null) {
+            clarifications.add("AMBIGUOUS_DATE");
+        }
+        FollowUpCandidate target = null;
+        List<FollowUpCandidate> followUpCandidates = new ArrayList<>();
+        if (FOLLOW_UP_ACTIONS.contains(type)) {
+            FollowUpResponse t = r.targetFollowUpKey() == null ? null : followUpKeys.get(r.targetFollowUpKey());
+            if (t != null) {
+                target = candidate(t);
+            } else {
+                if (r.candidateFollowUpKeys() != null) {
+                    r.candidateFollowUpKeys().stream().map(followUpKeys::get).filter(Objects::nonNull).distinct()
+                            .limit(5).forEach(f -> followUpCandidates.add(candidate(f)));
+                }
+                clarifications.add(followUpCandidates.size() > 1 ? "AMBIGUOUS_FOLLOW_UP" : "FOLLOW_UP_NOT_FOUND");
+            }
+            // The person is implied by the follow-up itself; an unknown mention must not block the action.
+            clarifications.remove("UNKNOWN_EMPLOYEE");
+            clarifications.remove("EMPLOYEE_REQUIRED");
+            clarifications.remove("TITLE_REQUIRED");
+        }
+        // A reminder is a wall-clock time in the manager's time zone; it is only set when it was asked for.
+        Instant reminderAt = null;
+        if (r.reminderDate() != null && r.reminderTime() != null
+                && (type == RecordType.FOLLOW_UP || type == RecordType.RESCHEDULE_FOLLOW_UP)) {
+            try {
+                reminderAt = r.reminderDate().atTime(LocalTime.parse(r.reminderTime())).atZone(zone).toInstant();
+                if (!reminderAt.isAfter(time.now())) {
+                    clarifications.add("REMINDER_IN_PAST");
+                    reminderAt = null;
+                }
+            } catch (DateTimeParseException e) {
+                clarifications.add("AMBIGUOUS_REMINDER");
+            }
         }
         String sentiment = r.sentiment() != null && SENTIMENTS.contains(r.sentiment()) ? r.sentiment()
                 : type == RecordType.OBSERVATION ? "NEUTRAL" : null;
@@ -274,14 +343,26 @@ public class CaptureService {
                 }).toList();
         double confidence = r.confidence() == null ? 0.5 : Math.max(0, Math.min(1, r.confidence()));
         String title = pseudo.reidentify(truncate(Objects.requireNonNullElse(r.title(), ""), 200)).trim();
-        if (title.isEmpty()) {
+        if (title.isEmpty() && !FOLLOW_UP_ACTIONS.contains(type)) {
             clarifications.add("TITLE_REQUIRED");
         }
         return new Proposal(id, type, title, pseudo.reidentify(r.description()), pseudo.reidentify(r.sourceText()),
                 memberId, member == null ? null : member.preferredName(), candidates, unresolved, sentiment,
                 competencyIds, dueDate, r.dueDateText(), priority, truncate(r.projectReference(), 200), impact,
                 category == null ? null : category.getId(), horizon, confidence, !clarifications.isEmpty(),
-                List.copyOf(clarifications));
+                List.copyOf(clarifications), reminderAt, truncate(pseudo.reidentify(r.reminderText()), 200), target,
+                followUpCandidates);
+    }
+
+    private static FollowUpCandidate candidate(FollowUpResponse f) {
+        return new FollowUpCandidate(f.id(), f.title(), f.teamMemberName(), f.dueDate());
+    }
+
+    /** True when the note may complete or reschedule an existing follow-up (see FOLLOW_UP_REFERENCE_HINTS). */
+    static boolean mentionsExistingFollowUp(String text) {
+        String folded = Normalizer.normalize(text.replace('I', 'ı').replace('İ', 'i').toLowerCase(Locale.forLanguageTag("tr"))
+                .replace('ı', 'i'), Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return FOLLOW_UP_REFERENCE_HINTS.stream().anyMatch(folded::contains);
     }
 
     // ------------------------------------------------------------------ confirm
@@ -333,6 +414,23 @@ public class CaptureService {
             case MEETING_NOTE -> {
                 var m = meetings.createInternal(ownerId, require(r.meetingNote(), r.type()), MeetingNote.Source.SMART_CAPTURE);
                 yield new CreatedRecord(r.type(), m.id(), r.proposalId(), m.title());
+            }
+            case COMPLETE_FOLLOW_UP -> {
+                // Ownership is enforced by FollowUpService.require(ownerId, id): another user's id is a 404.
+                var action = require(r.followUpAction(), r.type());
+                var f = followUps.complete(ownerId, action.followUpId(), new CompleteRequest(null, null));
+                yield new CreatedRecord(r.type(), f.id(), r.proposalId(), f.title());
+            }
+            case RESCHEDULE_FOLLOW_UP -> {
+                var action = require(r.followUpAction(), r.type());
+                if (action.dueDate() == null) {
+                    throw new BadRequestException("due-date-required", "A new due date is required to reschedule");
+                }
+                var current = followUps.require(ownerId, action.followUpId());
+                Instant reminder = action.reminderAt() != null ? action.reminderAt() : current.getReminderAt();
+                var f = followUps.reschedule(ownerId, action.followUpId(),
+                        new RescheduleRequest(action.dueDate(), reminder, null, null));
+                yield new CreatedRecord(r.type(), f.id(), r.proposalId(), f.title());
             }
         };
     }

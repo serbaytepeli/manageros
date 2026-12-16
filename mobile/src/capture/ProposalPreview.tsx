@@ -1,0 +1,181 @@
+import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+
+import type { AgendaCategory, Priority, Proposal, Sentiment, TeamMember } from '../api/types';
+import { MemberPicker } from '../components/form';
+import { Body, Card, Chip, Choice, Field, Notice, Row, Wrap } from '../components/ui';
+import { spacing } from '../theme';
+import { addDays, formatDateTime, formatLongDate, today } from '../utils/date';
+import { CREATABLE_TYPES, EditIssue, FOLLOW_UP_ACTIONS, MEMBER_REQUIRED, ProposalEdit } from './buildRecords';
+
+const SENTIMENTS: Sentiment[] = ['POSITIVE', 'NEUTRAL', 'NEGATIVE'];
+const PRIORITIES: Priority[] = ['NORMAL', 'HIGH', 'CRITICAL'];
+/** Clarifications that are only informative: the record can still be saved as shown. */
+const NOTICES = ['REMINDER_TIME_REQUIRED', 'AMBIGUOUS_REMINDER', 'REMINDER_IN_PAST', 'DATE_IN_PAST', 'FOLLOW_UP_NOT_FOUND'];
+
+function Line({ label, value, testID }: { label: string; value: string; testID?: string }) {
+  return (
+    <Row style={{ alignItems: 'flex-start' }}>
+      <Body muted style={{ width: 104 }}>{label}</Body>
+      <Body style={{ flex: 1, fontWeight: '600' }} testID={testID}>{value}</Body>
+    </Row>
+  );
+}
+
+/**
+ * Compact confirmation card for one proposal: what will be saved, plus short questions only when something is
+ * genuinely unclear (who, which date, which existing task). The full form appears only in edit mode.
+ */
+export function ProposalPreview({ proposal: p, edit: e, issues, team, categories, editing, onChange }: {
+  proposal: Proposal; edit: ProposalEdit; issues: EditIssue[]; team: TeamMember[]; categories: AgendaCategory[];
+  editing: boolean; onChange: (patch: Partial<ProposalEdit>) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const memberName = (id: string | null) => {
+    const m = team.find((x) => x.id === id);
+    return m ? (m.displayName || m.fullName) : (id && id === p.teamMemberId ? p.teamMemberName : null);
+  };
+  const isAction = FOLLOW_UP_ACTIONS.includes(e.type);
+  const target = p.targetFollowUp?.id === e.targetFollowUpId
+    ? p.targetFollowUp : (p.candidateFollowUps ?? []).find((c) => c.id === e.targetFollowUpId) ?? null;
+  const answer = (patch: Partial<ProposalEdit>) => onChange({ ...patch, selected: true });
+  const enabledCategories = categories.filter((c) => c.enabled);
+  const memberChoices = p.candidateMembers.length > 1
+    ? team.filter((m) => p.candidateMembers.some((c) => c.id === m.id)) : team;
+
+  return (
+    <Card testID={`proposal-${p.proposalId}`}>
+      <Row>
+        <Body style={{ flex: 1, fontWeight: '700' }}>{t(`capture.heading.${e.type}`)}</Body>
+        <Chip
+          label={e.selected ? t('capture.willSave') : t('capture.skip')}
+          selected={e.selected}
+          onPress={() => onChange({ selected: !e.selected })}
+          testID={`proposal-toggle-${p.proposalId}`}
+        />
+      </Row>
+
+      {isAction ? (
+        <>
+          <Line label={t('capture.fields.record')} value={target ? target.title : '—'} testID={`proposal-target-${p.proposalId}`} />
+          {target?.teamMemberName ? <Line label={t('capture.fields.member')} value={target.teamMemberName} /> : null}
+          {e.type === 'RESCHEDULE_FOLLOW_UP' ? (
+            <>
+              {target?.dueDate ? <Line label={t('capture.fields.currentDue')} value={formatLongDate(target.dueDate, lang)} /> : null}
+              <Line label={t('capture.fields.newDue')} value={e.dueDate ? formatLongDate(e.dueDate, lang) : '—'} testID={`proposal-due-${p.proposalId}`} />
+            </>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Line label={t(`capture.fields.title_${e.type}`)} value={e.title || '—'} testID={`proposal-title-${p.proposalId}`} />
+          {(e.teamMemberId || MEMBER_REQUIRED.includes(e.type) || e.type === 'FOLLOW_UP') ? (
+            <Line label={t('capture.fields.member')} value={memberName(e.teamMemberId) ?? t('capture.noMember')} testID={`proposal-member-${p.proposalId}`} />
+          ) : null}
+          {e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM' ? (
+            <Line label={t('capture.fields.due')} value={e.dueDate ? formatLongDate(e.dueDate, lang) : t('followUps.noDueDate')} testID={`proposal-due-${p.proposalId}`} />
+          ) : null}
+          {e.type === 'OBSERVATION' ? <Line label={t('observations.sentiment')} value={t(`sentiment.${e.sentiment}`)} /> : null}
+          {e.type === 'AGENDA_ITEM' ? (
+            <Line label={t('capture.category')} value={enabledCategories.find((c) => c.id === e.agendaCategoryId)?.name ?? '—'} />
+          ) : null}
+        </>
+      )}
+      {e.reminderAt ? <Line label={t('capture.fields.reminder')} value={formatDateTime(e.reminderAt, lang)} testID={`proposal-reminder-${p.proposalId}`} /> : null}
+      {e.priority !== 'NORMAL' && (e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM') ? (
+        <Line label={t('followUps.priority')} value={t(`priority.${e.priority}`)} />
+      ) : null}
+
+      {/* Questions: only what cannot be decided safely without the manager. */}
+      {issues.includes('member') && !editing ? (
+        <View style={{ gap: spacing.xs }} testID={`question-member-${p.proposalId}`}>
+          <Body>{p.unresolvedMention && p.candidateMembers.length === 0
+            ? t('capture.questions.unknownMember', { name: p.unresolvedMention })
+            : p.candidateMembers.length > 1 ? t('capture.questions.whichMember') : t('capture.questions.member')}</Body>
+          <Wrap>
+            {memberChoices.slice(0, 12).map((m) => (
+              <Chip key={m.id} testID={`answer-member-${p.proposalId}-${m.id}`} label={m.displayName || m.fullName}
+                onPress={() => answer({ teamMemberId: m.id, memberUnresolved: false })} />
+            ))}
+            {!MEMBER_REQUIRED.includes(e.type) ? (
+              <Chip label={t('capture.noMember')} onPress={() => answer({ teamMemberId: null, memberUnresolved: false })} />
+            ) : null}
+          </Wrap>
+        </View>
+      ) : null}
+      {issues.includes('date') && !editing ? (
+        <View style={{ gap: spacing.xs }} testID={`question-date-${p.proposalId}`}>
+          <Body>{p.dueDateText ? t('capture.questions.dateFor', { text: p.dueDateText }) : t('capture.questions.date')}</Body>
+          <Wrap>
+            <Chip label={t('common.today')} onPress={() => answer({ dueDate: today(), dateUnresolved: false })} />
+            <Chip label={t('capture.tomorrow')} onPress={() => answer({ dueDate: addDays(today(), 1), dateUnresolved: false })} />
+            <Chip label={t('capture.inAWeek')} onPress={() => answer({ dueDate: addDays(today(), 7), dateUnresolved: false })} />
+            {e.type !== 'RESCHEDULE_FOLLOW_UP' ? (
+              <Chip label={t('followUps.noDueDate')} onPress={() => answer({ dueDate: '', dateUnresolved: false })} />
+            ) : null}
+          </Wrap>
+        </View>
+      ) : null}
+      {issues.includes('target') && (p.candidateFollowUps ?? []).length > 1 ? (
+        <View style={{ gap: spacing.xs }} testID={`question-target-${p.proposalId}`}>
+          <Body>{t('capture.questions.whichFollowUp')}</Body>
+          <Wrap>
+            {(p.candidateFollowUps ?? []).map((c) => (
+              <Chip key={c.id} testID={`answer-target-${p.proposalId}-${c.id}`}
+                label={c.teamMemberName ? `${c.title} · ${c.teamMemberName}` : c.title}
+                onPress={() => answer({ targetFollowUpId: c.id })} />
+            ))}
+          </Wrap>
+        </View>
+      ) : null}
+      {issues.includes('title') && !editing ? (
+        <Field
+          label={p.clarifications.includes('CONTEXT_REQUIRED') ? t('capture.questions.topic') : t('capture.questions.title')}
+          value={e.title} onChangeText={(v) => onChange({ title: v, selected: v.trim().length > 0 || e.selected })}
+          testID={`answer-title-${p.proposalId}`}
+        />
+      ) : null}
+      {p.clarifications.filter((c) => NOTICES.includes(c)).map((c) => (
+        <Notice key={c} tone="warning">{t(`capture.clarifications.${c}`)}</Notice>
+      ))}
+
+      {editing && !isAction ? (
+        <View style={{ gap: spacing.sm }}>
+          <Wrap>
+            {CREATABLE_TYPES.map((ty) => <Chip key={ty} label={t(`capture.types.${ty}`)} selected={e.type === ty} onPress={() => onChange({ type: ty })} />)}
+          </Wrap>
+          <Field label={t('observations.titleField')} value={e.title} onChangeText={(v) => onChange({ title: v })}
+            error={issues.includes('title') ? t('common.required') : undefined} testID={`edit-title-${p.proposalId}`} />
+          <Field label={t('followUps.description')} value={e.description} onChangeText={(v) => onChange({ description: v })} multiline
+            error={issues.includes('description') ? t('common.required') : undefined} />
+          <MemberPicker
+            label={issues.includes('member') ? `${t('capture.selectMember')} *` : t('observations.member')}
+            members={memberChoices} value={e.teamMemberId}
+            onChange={(v) => onChange({ teamMemberId: v, memberUnresolved: false })} allowEmpty
+          />
+          {e.type === 'OBSERVATION' ? (
+            <Choice label={t('observations.sentiment')} options={SENTIMENTS} value={e.sentiment} onChange={(v) => v && onChange({ sentiment: v })} labelFor={(s) => t(`sentiment.${s}`)} />
+          ) : null}
+          {e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM' ? (
+            <Choice label={t('followUps.priority')} options={PRIORITIES} value={e.priority} onChange={(v) => v && onChange({ priority: v })} labelFor={(x) => t(`priority.${x}`)} />
+          ) : null}
+          {e.type === 'AGENDA_ITEM' ? (
+            <Choice label={t('capture.category')} options={enabledCategories.map((c) => c.id)} value={e.agendaCategoryId}
+              onChange={(v) => onChange({ agendaCategoryId: v })} labelFor={(id) => enabledCategories.find((c) => c.id === id)?.name ?? id} />
+          ) : null}
+          {e.type !== 'OBSERVATION' && e.type !== 'STRATEGIC_IDEA' ? (
+            <Field label={t('followUps.dueDate')} placeholder="YYYY-MM-DD" value={e.dueDate} autoCapitalize="none"
+              onChangeText={(v) => onChange({ dueDate: v, dateUnresolved: false })} error={issues.includes('date') ? 'YYYY-MM-DD' : undefined}
+              hint={p.dueDateText ? `“${p.dueDateText}”` : undefined} testID={`edit-due-${p.proposalId}`} />
+          ) : null}
+          {e.reminderAt ? <Chip label={t('capture.removeReminder')} onPress={() => onChange({ reminderAt: null })} /> : null}
+        </View>
+      ) : null}
+      {editing && e.type === 'RESCHEDULE_FOLLOW_UP' ? (
+        <Field label={t('capture.fields.newDue')} placeholder="YYYY-MM-DD" value={e.dueDate} autoCapitalize="none"
+          onChangeText={(v) => onChange({ dueDate: v })} error={issues.includes('date') ? 'YYYY-MM-DD' : undefined} />
+      ) : null}
+    </Card>
+  );
+}

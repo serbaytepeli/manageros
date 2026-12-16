@@ -37,7 +37,8 @@ public final class OutputSchemas {
 
     public static Map<String, Object> capture() {
         Map<String, Object> rec = new LinkedHashMap<>();
-        rec.put("type", enumOf(List.of("OBSERVATION", "FOLLOW_UP", "AGENDA_ITEM", "ACHIEVEMENT", "STRATEGIC_IDEA", "MEETING_NOTE")));
+        rec.put("type", enumOf(List.of("OBSERVATION", "FOLLOW_UP", "AGENDA_ITEM", "ACHIEVEMENT", "STRATEGIC_IDEA",
+                "MEETING_NOTE", "COMPLETE_FOLLOW_UP", "RESCHEDULE_FOLLOW_UP")));
         rec.put("sourceText", str());
         rec.put("title", str());
         rec.put("description", nullableStr());
@@ -55,6 +56,11 @@ public final class OutputSchemas {
         rec.put("timeHorizon", nullableStr());
         rec.put("confidence", Map.of("type", "number"));
         rec.put("clarifications", strArray());
+        rec.put("reminderText", nullableStr());
+        rec.put("reminderDate", nullableStr());
+        rec.put("reminderTime", nullableStr());
+        rec.put("targetFollowUpKey", nullableStr());
+        rec.put("candidateFollowUpKeys", strArray());
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("records", Map.of("type", "array", "items", obj(rec)));
         return obj(root);

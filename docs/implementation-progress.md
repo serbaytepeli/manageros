@@ -110,3 +110,53 @@ Two Jackson 3 behaviour changes were found by the tests and handled in configura
   locally built jars, without the `apk upgrade` step. The OS-package result above is therefore *before*
   `apk upgrade`. CI builds the full Dockerfiles and scans them again.
 - No physical iPhone or iOS Simulator is available here. Use the manual checklist in [testing.md](testing.md).
+
+## Milestone 5 — Voice-first capture and dashboard improvements
+
+Results from runs in the development container on 16 December 2026. See [voice-capture.md](voice-capture.md)
+for the feature guide.
+
+| Area | Status | Evidence |
+|---|---|---|
+| DASH-01: dashboard cards open the matching filtered follow-up list; count equals list; one-tap filter removal | Implemented | Jest: DashboardScreen, FollowUpsScreen; IT: `SmartCaptureIT` (dashboard count = list size) |
+| DASH-02: pull-to-refresh refetches dashboard and briefing; last update time; inline error with data kept | Implemented | Jest: DashboardScreen (refresh success and failure) |
+| DASH-03: briefing order (critical, then most overdue); "3 gündür gecikmiş" / "Bugün tamamlanmalı" / "Yarın tamamlanmalı" | Implemented | Jest: briefing, DashboardScreen |
+| Voice-first Yakala: large mic, header mic on every tab, stop and cancel, editable transcript, keyboard-dictation fallback, compact preview, one confirmation, manual form | Implemented | Jest: CaptureScreen (14 tests) |
+| Turkish NLU: task titles, suffix-aware names, relative dates, explicit reminders only, completion, reschedule, achievements, observations, "bu konuyu", several records | Implemented (local rule engine and LLM prompt v2) | JUnit: VoiceCaptureScenariosTest, RelativeDateParserTest, OutputValidatorTest |
+| Core: open follow-up keys, ownership checks, reminder instants in the user's zone, complete and reschedule, duplicate protection | Implemented | IT: SmartCaptureIT (10 tests) |
+| Real AI and speech configuration | Documented; keys only in backend `.env` | Provider clients tested against mock servers only. **No real API was called (no keys here).** |
+| On a physical iPhone | **Not verified here.** No device is available in the container. | Manual steps in [voice-capture.md](voice-capture.md#5-check-reminders-on-an-iphone) |
+
+| Check | Result |
+|---|---|
+| AI service unit tests | **153 passed, 0 failed** (`./gradlew cleanTest test`) |
+| Core unit tests | **16 passed, 0 failed** |
+| Core integration tests (Testcontainers PostgreSQL 16) | **23 passed, 0 failed** (`./gradlew integrationTest`) |
+| Mobile `tsc --noEmit` | Clean |
+| Mobile ESLint | 0 errors. One warning in `jest.setup.js` predates this change. |
+| Mobile Jest | **14 suites, 102 tests passed** |
+| `docker compose config` | Valid |
+| End-to-end smoke test | **15/15 passed** (`scripts/smoke-test.sh`). Services ran as jars against Compose Postgres, because image builds cannot reach the Alpine mirror here. |
+| Live API scenarios (local rule engine, demo data, clock 16 Dec 2026) | See the list below the table. |
+| Logs | Core and AI logs contained no note text or names from these scenarios. |
+| gitleaks (staged changes) | **No leaks.** A `--no-git` scan flags only the local, gitignored `.env`. |
+| `npm audit --omit=dev` | 20 moderate, 0 high or critical. The lockfile is unchanged by this milestone. |
+| Trivy | **Not run here:** the vulnerability database download is blocked in this sandbox. No dependencies changed. CI runs Trivy. |
+
+Live API scenario results:
+- "Ahmet'e ithalat … cumaya kadar …" produced a FOLLOW_UP "İthalat işlemlerini tamamla" for Ahmet Yılmaz,
+  due 2026-12-18, with no reminder.
+- A Mehmet task "… pazartesiye kadar …, perşembe sabahı saat dokuzda bana hatırlat" produced a follow-up due
+  2026-12-21 with a reminder at 2026-12-17T06:00Z, which is 09:00 in Istanbul.
+- A retried confirm with the same key returned the identical response. A new key returned
+  `409 draft-not-pending`.
+- "Mehmet'in test senaryoları tamamlandı." resolved to the existing follow-up.
+
+### Fixes found while testing this milestone
+- Pressing **Onayla ve kaydet** twice quickly could send two confirm requests before the button disabled. A
+  synchronous guard now prevents this. The server already rejected the duplicate.
+- The filtered list header briefly showed "0 kayıt" while a new filter loaded. The count is now shown only
+  once the filtered list itself has loaded.
+- Compose did not pass `MANAGEROS_OPENAI_BASE_URL`, `MANAGEROS_OPENAI_MODEL`,
+  `MANAGEROS_OPENAI_TRANSCRIPTION_MODEL` or `MANAGEROS_ANTHROPIC_EFFORT` to the AI service. They are now passed.
+- "haftaya" now means in one week (it was treated as vague). "Gelecek hafta" is still asked about.

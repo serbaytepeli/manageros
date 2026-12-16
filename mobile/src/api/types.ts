@@ -52,7 +52,8 @@ export const ACHIEVEMENT_FORMATS = [
 export const STRATEGY_MODES = [
   'VISION_BUILDER', 'OPPORTUNITY_FINDER', 'STRATEGY_CHALLENGER', 'ROADMAP_BUILDER', 'EXECUTIVE_PITCH',
 ] as const;
-export type RecordType = 'OBSERVATION' | 'FOLLOW_UP' | 'AGENDA_ITEM' | 'ACHIEVEMENT' | 'STRATEGIC_IDEA' | 'MEETING_NOTE';
+export type RecordType = 'OBSERVATION' | 'FOLLOW_UP' | 'AGENDA_ITEM' | 'ACHIEVEMENT' | 'STRATEGIC_IDEA' | 'MEETING_NOTE'
+  | 'COMPLETE_FOLLOW_UP' | 'RESCHEDULE_FOLLOW_UP';
 
 export interface PageResponse<T> { items: T[]; page: number; size: number; totalItems: number; totalPages: number; }
 
@@ -197,13 +198,20 @@ export interface Proposal {
   dueDateText: string | null; priority: Priority | null; projectReference: string | null; impactCategories: string[];
   agendaCategoryId: UUID | null; timeHorizon: TimeHorizon | null; confidence: number; needsClarification: boolean;
   clarifications: string[];
+  /** Explicitly requested reminder, already converted to an instant in the manager's time zone. */
+  reminderAt?: Instant | null; reminderText?: string | null;
+  /** The existing follow-up a COMPLETE_FOLLOW_UP / RESCHEDULE_FOLLOW_UP proposal acts on. */
+  targetFollowUp?: FollowUpCandidate | null; candidateFollowUps?: FollowUpCandidate[];
 }
+export interface FollowUpCandidate { id: UUID; title: string; teamMemberName: string | null; dueDate: ISODate | null; }
+export interface FollowUpActionRequest { followUpId: UUID; dueDate?: ISODate | null; reminderAt?: Instant | null; }
 export interface CaptureDraft {
   id: UUID; status: 'PENDING_REVIEW' | 'CONFIRMED' | 'DISCARDED'; inputText: string; language: string;
   proposals: Proposal[]; simulated: boolean; provider: string; model: string | null; createdAt: Instant; expiresAt: Instant;
 }
 export interface ConfirmRecord {
-  type: RecordType; proposalId?: string | null; observation?: ObservationRequest; followUp?: FollowUpRequest;
+  type: RecordType; proposalId?: string | null; followUpAction?: FollowUpActionRequest;
+  observation?: ObservationRequest; followUp?: FollowUpRequest;
   agendaItem?: AgendaItemRequest; achievement?: AchievementRequest; strategicIdea?: StrategicIdeaRequest; meetingNote?: MeetingNoteRequest;
 }
 export interface ConfirmResponse { draftId: UUID; created: { type: RecordType; id: UUID; proposalId: string | null; title: string }[]; }

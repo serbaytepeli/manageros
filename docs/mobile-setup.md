@@ -93,7 +93,8 @@ cd mobile && npm ci && EXPO_PUBLIC_API_URL=http://<mac-ip>:8080 npx expo start -
 | Expo Go says the project needs a newer SDK | Update Expo Go from the App Store. The project uses Expo SDK 58. |
 | QR code opens but loading stalls | Network blocks the Metro port (8081 on the Mac). Try `npx expo start --tunnel` from `mobile/` (needs internet). The API URL must still be reachable from the phone. |
 | Face ID does not appear | Enable **Settings → App lock** inside ManagerOS. Expo Go asks for Face ID permission the first time. |
-| Voice capture says speech-to-text is not configured | Speech-to-text is off by default (`MANAGEROS_SPEECH_PROVIDER=none`). See [ai.md](ai.md). Typing works in all modes. |
+| The microphone shows "ses tanıma yapılandırılmamış" | Server speech-to-text is off by default (`MANAGEROS_SPEECH_PROVIDER=none`). Tap the microphone key on the iPhone keyboard and speak Turkish, then tap **Analiz et**. To record in the app instead, configure `openai` (see [voice-capture.md](voice-capture.md)). |
+| The microphone was denied | iOS Settings → Expo Go → Microphone. The app asks only when you first record. |
 | Notifications do not show | Allow notifications for Expo Go in iOS Settings, then turn on the reminders in **Settings → Notifications**. Lock-screen text is generic on purpose. |
 
 ## 6. Development builds (optional)

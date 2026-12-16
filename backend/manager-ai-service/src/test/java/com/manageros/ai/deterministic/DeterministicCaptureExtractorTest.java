@@ -21,7 +21,8 @@ class DeterministicCaptureExtractorTest {
                 List.of(new Contracts.LabelledKey("C1", "Kritik Konular", "CRITICAL_TOPICS"),
                         new Contracts.LabelledKey("C2", "Problemler / Olaylar", "PROBLEMS_INCIDENTS"),
                         new Contracts.LabelledKey("C3", "Proje Durumu", "PROJECT_STATUS"),
-                        new Contracts.LabelledKey("C4", "Diğer Konular", "OTHER_TOPICS")));
+                        new Contracts.LabelledKey("C4", "Diğer Konular", "OTHER_TOPICS")),
+                List.of());
     }
 
     @Test
@@ -53,12 +54,12 @@ class DeterministicCaptureExtractorTest {
 
     @Test
     void vagueDateIsFlaggedNotGuessed() {
-        var records = DeterministicCaptureExtractor.extract(request("Haftaya EMPLOYEE_A ile kariyer planını konuşmam lazım.", "tr"));
+        var records = DeterministicCaptureExtractor.extract(request("Gelecek hafta EMPLOYEE_A ile kariyer planını konuşmam lazım.", "tr"));
         assertThat(records).hasSize(1);
         assertThat(records.get(0).type()).isEqualTo("FOLLOW_UP");
         assertThat(records.get(0).dueDate()).isNull();
         assertThat(records.get(0).dateAmbiguous()).isTrue();
-        assertThat(records.get(0).dueDateText()).isEqualTo("haftaya");
+        assertThat(records.get(0).dueDateText()).isEqualTo("gelecek hafta");
     }
 
     @Test

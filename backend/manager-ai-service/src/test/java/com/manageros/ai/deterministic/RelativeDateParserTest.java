@@ -32,6 +32,16 @@ class RelativeDateParserTest {
             "'20.04.2026 tarihine kadar', 2026-04-20",
             "'2026-05-01 deadline', 2026-05-01",
             "'bugün hallet', 2026-03-11",
+            "'haftaya bakarız', 2026-03-18",
+            "'Çarşamba konuşalım', 2026-03-11",
+            "'cumaya kadar', 2026-03-13",
+            "'Cuma''ya kadar', 2026-03-13",
+            "'pazartesiye ötele', 2026-03-16",
+            "'gelecek pazartesi', 2026-03-16",
+            "'önümüzdeki çarşamba', 2026-03-18",
+            "'20 Aralık', 2026-12-20",
+            "'Ay sonuna kadar', 2026-03-31",
+            "'yarına kadar', 2026-03-12",
     })
     void parsesConcreteDates(String text, LocalDate expected) {
         RelativeDateParser.Result r = RelativeDateParser.parse(text, TODAY);
@@ -41,13 +51,25 @@ class RelativeDateParserTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"'haftaya bakarız'", "'yakında konuşalım'", "'next week'", "'soon'", "'gelecek ay'", "'Çarşamba konuşalım'"})
+    @CsvSource({"'gelecek hafta bakarız'", "'yakında konuşalım'", "'next week'", "'soon'", "'gelecek ay'"})
     void vagueExpressionsAreAmbiguous(String text) {
         RelativeDateParser.Result r = RelativeDateParser.parse(text, TODAY);
         assertThat(r).isNotNull();
         assertThat(r.ambiguous()).isTrue();
         assertThat(r.date()).isNull();
         assertThat(r.text()).isNotBlank();
+    }
+
+    @Test
+    void weekdaySuffixesDoNotMatchOtherWords() {
+        assertThat(RelativeDateParser.parse("pazarlama raporunu hazırla", TODAY)).isNull();
+    }
+
+    @Test
+    void reportsTheExpressionPosition() {
+        String text = "EMPLOYEE_A cumaya kadar bitirsin";
+        RelativeDateParser.Result r = RelativeDateParser.parse(text, TODAY);
+        assertThat(text.substring(r.start(), r.end())).isEqualTo("cumaya");
     }
 
     @Test
