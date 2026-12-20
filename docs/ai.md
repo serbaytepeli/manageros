@@ -4,7 +4,7 @@
 
 1. **Assist, never decide.** AI drafts text from the manager's own notes. It never rates, scores, ranks or
    compares people, and never recommends hiring, firing, promotion or pay. This rule is written into every
-   prompt (`manager-ai-service/src/main/resources/prompts/*.v1.md`).
+   prompt (`manager-ai-service/src/main/resources/prompts/*.v<n>.md`).
 2. **Off by default.** No data leaves the machine unless an operator configures an external provider **and**
    the user gives consent in the app.
 3. **Transparent.** Each result records the provider, model, prompt version, token usage and whether it was
@@ -26,9 +26,9 @@ Speech-to-text (`MANAGEROS_SPEECH_PROVIDER`):
 
 | Value | Behaviour |
 |---|---|
-| `none` (default) | Voice capture is disabled in the app. Typing still works. |
+| `none` (default) | No server transcription. The app's microphone button points to the phone keyboard's dictation key (real voice input, free, works in Expo Go). Typing always works. |
 | `simulated` | Returns a placeholder transcript, labelled as simulated. For development only. |
-| `openai` | OpenAI transcription (`whisper-1` by default). External processing. |
+| `openai` | OpenAI transcription (`whisper-1` by default, `MANAGEROS_OPENAI_TRANSCRIPTION_MODEL`). External processing. `MANAGEROS_OPENAI_BASE_URL` can point to any OpenAI-compatible server, including a self-hosted Whisper. |
 
 ### Simulated providers in production
 
@@ -88,12 +88,33 @@ The Anthropic client:
 
 | Feature | Endpoint | Output |
 |---|---|---|
-| Smart Capture | `POST /api/v1/smart-capture/analyze` | Proposed records (observation, follow-up, agenda item, achievement, strategic idea, meeting note) for review |
+| Smart Capture | `POST /api/v1/smart-capture/analyze` | Proposed records for review: observation, follow-up (with an explicit reminder only when one was asked for), agenda item, achievement, strategic idea, meeting note, and completing or rescheduling an existing follow-up |
 | Voice capture | `POST /api/v1/smart-capture/transcriptions` (multipart audio) | Transcript for review, then sent to `analyze` |
 | Reports | `POST /api/v1/reports/generate` | 1:1 preparation, annual and mid-year review drafts, development conversation, critical feedback, observation summary, weekly executive report, achievement narrative (11 formats), self-performance, strategy analysis (5 modes) |
 | Communication Coach | `POST /api/v1/ai/refine`, `POST /api/v1/reports/{id}/refine` | Rewritten text: more professional, more concise, executive-oriented or more constructive |
 
 The daily briefing and dashboard are **not** AI. They are computed deterministically.
+
+## Smart Capture details
+
+- **Prompt:** `capture-extract@v2`. The model returns typed records and copies date and reminder phrases
+  verbatim (`dueDateText`, `reminderText`).
+- **Dates and reminders:** the AI service recomputes them with its deterministic engine
+  (`RelativeDateParser`, `ReminderParser`) in the user's time zone. Model arithmetic is never trusted.
+  - A reminder without a clock time is dropped and turned into the `REMINDER_TIME_REQUIRED` question.
+  - Vague dates become `AMBIGUOUS_DATE`.
+- **People:** referred to only by alias. Unknown or ambiguous aliases become questions. The core never
+  creates team members from AI output.
+- **Existing follow-ups:** sent only when the note contains a completion or reschedule word (data
+  minimisation).
+  - At most 60 open titles are sent, pseudonymised, under keys `F1`, `F2`, ...
+  - The model may reference a follow-up only by its key. Unknown keys are rejected.
+  - The core maps keys back to ids and enforces ownership.
+  - When two follow-ups match equally, the answer is a question (`AMBIGUOUS_FOLLOW_UP`), not a guess.
+- **Saving:** confirmation requires an `Idempotency-Key`, and a draft can be confirmed once only (a second
+  attempt returns `409 draft-not-pending`).
+
+See [voice-capture.md](voice-capture.md) for the user guide, costs and limitations.
 
 ## Prompt changes
 

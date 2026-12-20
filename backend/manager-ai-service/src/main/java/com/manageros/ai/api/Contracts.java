@@ -31,6 +31,14 @@ public final class Contracts {
     public record LabelledKey(@NotBlank @Size(max = 20) String key, @Size(max = 200) String label, String role) {
     }
 
+    /**
+     * An open follow-up the note may refer to ("... tamamlandı", "... pazartesiye ötele"). {@code title} is
+     * pseudonymised by the core; {@code key} (F1, F2 …) is the only way the AI may point at it.
+     */
+    public record FollowUpRef(@NotBlank @Size(max = 20) String key, @Size(max = 300) String title,
+                              @Size(max = 40) String employeeAlias, LocalDate dueDate) {
+    }
+
     public record CaptureRequest(
             @Pattern(regexp = "tr|en") String language,
             @NotNull LocalDate today,
@@ -38,7 +46,12 @@ public final class Contracts {
             @NotBlank @Size(max = 12000) String text,
             @Valid @Size(max = 500) List<RosterEntry> team,
             @Valid @Size(max = 500) List<LabelledKey> competencies,
-            @Valid @Size(max = 50) List<LabelledKey> agendaCategories) {
+            @Valid @Size(max = 50) List<LabelledKey> agendaCategories,
+            @Valid @Size(max = 100) List<FollowUpRef> openFollowUps) {
+
+        public List<FollowUpRef> followUpsOrEmpty() {
+            return openFollowUps == null ? List.of() : openFollowUps;
+        }
 
         public List<RosterEntry> teamOrEmpty() {
             return team == null ? List.of() : team;
@@ -57,12 +70,20 @@ public final class Contracts {
         }
     }
 
+    /**
+     * One proposed record. {@code reminderDate}/{@code reminderTime} are a wall-clock reminder in the request's
+     * time zone (the core converts it to an instant); both are null unless the manager explicitly asked for a
+     * reminder with a concrete time. {@code targetFollowUpKey} / {@code candidateFollowUpKeys} refer to
+     * {@link CaptureRequest#openFollowUps()} for COMPLETE_FOLLOW_UP and RESCHEDULE_FOLLOW_UP.
+     */
     public record ProposedRecord(String type, String sourceText, String title, String description,
                                  String employeeAlias, String employeeMention, String sentiment,
                                  List<String> competencyKeys, LocalDate dueDate, String dueDateText,
                                  boolean dateAmbiguous, String priority, String projectReference,
                                  List<String> impactCategories, String agendaCategoryKey, String timeHorizon,
-                                 Double confidence, List<String> clarifications) {
+                                 Double confidence, List<String> clarifications, LocalDate reminderDate,
+                                 String reminderTime, String reminderText, String targetFollowUpKey,
+                                 List<String> candidateFollowUpKeys) {
     }
 
     public record CaptureResponse(List<ProposedRecord> records, Usage usage, String promptVersion) {

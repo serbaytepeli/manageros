@@ -1,5 +1,6 @@
 import type {
-  AgendaCategory, ConfirmRecord, ImpactCategory, ISODate, Priority, Proposal, RecordType, Sentiment, TimeHorizon,
+  AgendaCategory, ConfirmRecord, ImpactCategory, Instant, ISODate, Priority, Proposal, RecordType, Sentiment, TimeHorizon,
+  UUID,
 } from '../api/types';
 import { IMPACT_CATEGORIES } from '../api/types';
 
@@ -14,35 +15,66 @@ export interface ProposalEdit {
   sentiment: Sentiment;
   priority: Priority;
   agendaCategoryId: string | null;
+  /** Explicit reminder (instant) or null; never invented on the client. */
+  reminderAt: Instant | null;
+  /** Existing follow-up for COMPLETE_FOLLOW_UP / RESCHEDULE_FOLLOW_UP. */
+  targetFollowUpId: UUID | null;
+  /** The AI could not tell who was meant; the manager must pick someone or explicitly choose "nobody". */
+  memberUnresolved: boolean;
+  /** The date words were too vague; the manager must pick a date or explicitly choose "no date". */
+  dateUnresolved: boolean;
 }
 
+/** Record types the manager can switch a proposal to while editing. */
+export const CREATABLE_TYPES: RecordType[] = ['OBSERVATION', 'FOLLOW_UP', 'AGENDA_ITEM', 'ACHIEVEMENT', 'STRATEGIC_IDEA', 'MEETING_NOTE'];
+export const FOLLOW_UP_ACTIONS: RecordType[] = ['COMPLETE_FOLLOW_UP', 'RESCHEDULE_FOLLOW_UP'];
+
 export function initialEdit(p: Proposal): ProposalEdit {
+  const memberQuestion = p.clarifications.includes('AMBIGUOUS_EMPLOYEE') || p.clarifications.includes('UNKNOWN_EMPLOYEE');
   return {
-    // Low-confidence or ambiguous proposals start unselected so they are an explicit opt-in.
-    selected: !p.needsClarification && p.confidence >= 0.5,
+    // Low-confidence proposals start unselected so they are an explicit opt-in. Open questions block saving
+    // (see validateEdit) until the manager answers them.
+    selected: p.confidence >= 0.5,
     type: p.type,
     title: p.title ?? '',
-    description: p.description ?? p.sourceText ?? '',
+    // A task title already says what to do; the spoken sentence is not repeated as a description.
+    description: p.type === 'FOLLOW_UP' ? (p.description ?? '') : (p.description ?? p.sourceText ?? ''),
     teamMemberId: p.teamMemberId,
     dueDate: p.dueDate ?? '',
     sentiment: p.sentiment ?? 'NEUTRAL',
     priority: p.priority ?? 'NORMAL',
     agendaCategoryId: p.agendaCategoryId,
+    reminderAt: p.reminderAt ?? null,
+    targetFollowUpId: p.targetFollowUp?.id ?? null,
+    memberUnresolved: memberQuestion && !p.teamMemberId,
+    dateUnresolved: p.clarifications.includes('AMBIGUOUS_DATE') && !p.dueDate,
   };
 }
 
 /** Types that cannot be saved without a team member. */
 export const MEMBER_REQUIRED: RecordType[] = ['OBSERVATION', 'MEETING_NOTE'];
 
-export type EditIssue = 'title' | 'member' | 'category' | 'description' | 'date';
+export type EditIssue = 'title' | 'member' | 'category' | 'description' | 'date' | 'target';
 
 export function validateEdit(e: ProposalEdit, categories: AgendaCategory[]): EditIssue[] {
   const issues: EditIssue[] = [];
+  if (FOLLOW_UP_ACTIONS.includes(e.type)) {
+    if (!e.targetFollowUpId) {
+      issues.push('target');
+    }
+    if (e.type === 'RESCHEDULE_FOLLOW_UP' && !/^\d{4}-\d{2}-\d{2}$/.test(e.dueDate)) {
+      issues.push('date');
+    }
+    return issues;
+  }
   if (!e.title.trim()) {
     issues.push('title');
   }
-  if (MEMBER_REQUIRED.includes(e.type) && !e.teamMemberId) {
+  if ((MEMBER_REQUIRED.includes(e.type) && !e.teamMemberId) || (e.memberUnresolved && !e.teamMemberId)) {
     issues.push('member');
+  }
+  if (e.dateUnresolved && !e.dueDate) {
+    issues.push('date');
   }
   if (e.type === 'AGENDA_ITEM' && !resolveCategory(e, categories)) {
     issues.push('category');
@@ -94,8 +126,14 @@ export function buildConfirmRecords(
       case 'FOLLOW_UP':
         out.push({ ...base, followUp: {
           title, description: text || null, teamMemberId: e.teamMemberId, projectReference: p.projectReference,
-          priority: e.priority, dueDate: due, recurrence: 'NONE', remindUntilCompleted: false,
+          priority: e.priority, dueDate: due, reminderAt: e.reminderAt, recurrence: 'NONE', remindUntilCompleted: false,
         } });
+        break;
+      case 'COMPLETE_FOLLOW_UP':
+        out.push({ ...base, followUpAction: { followUpId: e.targetFollowUpId! } });
+        break;
+      case 'RESCHEDULE_FOLLOW_UP':
+        out.push({ ...base, followUpAction: { followUpId: e.targetFollowUpId!, dueDate: due, reminderAt: e.reminderAt } });
         break;
       case 'AGENDA_ITEM':
         out.push({ ...base, agendaItem: {

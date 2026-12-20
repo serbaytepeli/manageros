@@ -41,7 +41,14 @@ keeps it under the manager's control.
 - **Pseudonymisation.** Before any AI call, core replaces team member names with aliases (`EMPLOYEE_A`, ...),
   and also removes them from free text. Aliases are mapped back only inside core.
 - **Minimal context.** Only the records needed for the request are sent: for example the observations of one
-  member for one period.
+  member for one period. Smart Capture sends open follow-up titles, pseudonymised, only when the note contains
+  a completion or reschedule word, and the model can refer to them only by temporary keys.
+- **No ids or SQL from the model.** AI output never contains database ids or queries. The core resolves
+  aliases and keys, checks that every record belongs to the user, and saves through its normal services.
+  Employees are never created from AI output.
+- **Voice.** Audio is recorded only after the user taps the microphone, and permission is requested at that
+  moment. The file is deleted from the phone after upload, or immediately on cancel. The server keeps audio
+  in memory only. Server-side transcription with an external provider needs the same consent as text.
 - **Validated output.** AI output is parsed against a schema. Citations must refer to records that were
   actually sent, or the result is rejected (`ai-invalid-reference`).
 - **No judgements.** Prompts forbid rating, scoring, ranking or comparing people and recommending employment

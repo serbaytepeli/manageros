@@ -17,12 +17,35 @@ final class Lexicon {
             "uzun vadede", "ileride sunu", "idea", "strategy", "strategic", "vision", "roadmap", "long term", "long-term",
             "we could", "what if", "yapabiliriz", "kurabiliriz", "gecebiliriz");
 
+    /** Explicit "add this to our achievements" wording; wins over completion of a follow-up. */
+    static final List<String> ACHIEVEMENT_EXPLICIT = List.of("basari", "basarilarimiza", "basarilarima", "basarimiz",
+            "kazanim", "achievement", "accomplishment", "rekor", "milestone");
+
+    /** The note says something is finished ("Lisans yenileme onayı tamamlandı"): maybe an open follow-up. */
+    static final List<String> COMPLETION = List.of("tamamlandi", "tamamlanmistir", "tamamladi", "tamamladik", "bitti",
+            "bitirildi", "bitirdi", "halledildi", "hallettik", "halletti", "kapandi", "kapatildi", "cozuldu",
+            "yapildi", "gonderildi", "onaylandi", "done", "completed", "finished", "closed", "resolved");
+
+    /** The note moves a deadline ("pazartesiye ötele"). */
+    static final List<String> RESCHEDULE = List.of("otele", "ertele", "kaydir", "uzat", "sonraya al", "tasiyalim",
+            "postpone", "reschedule", "push back", "push to", "move to", "move the deadline");
+
+    /** Development-area wording about a person ("daha detaylı çalışması gerekiyor"). */
+    static final List<String> DEVELOPMENT = List.of("daha detayli", "daha dikkatli", "daha ozenli", "daha titiz",
+            "gelistirmesi", "gelistirmeli", "iyilestirmesi", "iyilestirmeli", "gelisim alan", "gelisime acik",
+            "dikkat etmesi", "odaklanmasi gerek", "needs to improve", "should improve", "more careful", "more detailed",
+            "development area");
+
+    /** A sentence that only qualifies the previous one ("Kritik bir konu.", "Acil."). */
+    static final java.util.regex.Pattern MODIFIER_ONLY = java.util.regex.Pattern.compile(
+            "^(?:bu\\s+)?(?:cok\\s+)?(kritik|acil|onemli|critical|urgent|important)(?:\\s+bir)?(?:\\s+(?:konu|is|durum|mesele|topic|issue|one))?(?:\\s+(?:bu|this is))?[.!\\s]*$");
+
     static final List<String> ACHIEVEMENT = List.of("basardik", "basardi", "tamamladik", "tamamlandi", "yayina aldik",
             "yayina alindi", "canliya aldik", "canliya alindi", "teslim ettik", "rekor", "basari", "achieved",
             "delivered", "launched", "shipped", "went live", "completed", "milestone", "released");
 
     static final List<String> AGENDA = List.of("gundem", "haftalik toplanti", "yonetim toplantisi", "ust yonetim",
-            "yonetime", "agenda", "weekly meeting", "leadership meeting", "management meeting", "escalat", "eskalasyon",
+            "yonetime", "direktor toplanti", "haftalik direktor", "kritik konular", "gundemine", "agenda", "weekly meeting", "leadership meeting", "management meeting", "escalat", "eskalasyon",
             "raise with", "raise in");
 
     static final List<String> INCIDENT = List.of("kesinti", "incident", "outage", "olay", "sorun", "problem", "hata",

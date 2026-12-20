@@ -163,4 +163,16 @@ curl -s -X POST $API/smart-capture/drafts/<draft id>/confirm -H "Authorization: 
   -d '{"records":[ ...the proposals you accept, edited as needed... ]}'
 ```
 
+Confirm records:
+- Each confirm record names its `type` and carries one matching body: `observation`, `followUp`,
+  `agendaItem`, `achievement`, `strategicIdea` or `meetingNote`.
+- `COMPLETE_FOLLOW_UP` and `RESCHEDULE_FOLLOW_UP` carry
+  `followUpAction: { followUpId, dueDate?, reminderAt? }`.
+  - The follow-up must belong to the caller.
+  - Rescheduling requires `dueDate`. A missing `reminderAt` keeps the existing reminder.
+- Proposals can include `reminderAt` (an instant, present only when the note asked for a reminder with a
+  time), `targetFollowUp` and `candidateFollowUps`.
+- A draft can be confirmed once. Retrying with the same `Idempotency-Key` returns the first response.
+  Another confirm returns `409 draft-not-pending`.
+
 `scripts/smoke-test.sh` is a complete, runnable walkthrough of the main endpoints.

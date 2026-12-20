@@ -20,6 +20,7 @@ public class PromptLibrary {
     public static final String CAPTURE = "capture-extract";
     public static final String REPORT = "report-generate";
     public static final String REFINE = "refine";
+    private static final String CAPTURE_VERSION = "v2";
     private static final String VERSION = "v1";
 
     private final Prompt capture;
@@ -27,9 +28,9 @@ public class PromptLibrary {
     private final Prompt refine;
 
     public PromptLibrary() {
-        this.capture = load(CAPTURE);
-        this.report = load(REPORT);
-        this.refine = load(REFINE);
+        this.capture = load(CAPTURE, CAPTURE_VERSION);
+        this.report = load(REPORT, VERSION);
+        this.refine = load(REFINE, VERSION);
     }
 
     public Prompt capture() {
@@ -48,10 +49,10 @@ public class PromptLibrary {
         return List.of(capture.id(), report.id(), refine.id());
     }
 
-    private static Prompt load(String name) {
-        String path = "prompts/" + name + "." + VERSION + ".md";
+    private static Prompt load(String name, String version) {
+        String path = "prompts/" + name + "." + version + ".md";
         try (InputStream in = new ClassPathResource(path).getInputStream()) {
-            return new Prompt(name + "@" + VERSION, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            return new Prompt(name + "@" + version, new String(in.readAllBytes(), StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new IllegalStateException("Missing prompt resource " + path, e);
         }
