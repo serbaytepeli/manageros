@@ -18,8 +18,14 @@ final class Lexicon {
             "we could", "what if", "yapabiliriz", "kurabiliriz", "gecebiliriz");
 
     /** Explicit "add this to our achievements" wording; wins over completion of a follow-up. */
-    static final List<String> ACHIEVEMENT_EXPLICIT = List.of("basari", "basarilarimiza", "basarilarima", "basarimiz",
+    static final List<String> ACHIEVEMENT_EXPLICIT = List.of("basarilarimiza", "basarilarima", "basarimiz",
             "kazanim", "achievement", "accomplishment", "rekor", "milestone");
+
+    /**
+     * The noun "başarı" (achievement) in any case form, but not the adjective "başarılı" (successful), which
+     * praises a person and belongs to an observation.
+     */
+    static final java.util.regex.Pattern ACHIEVEMENT_NOUN = java.util.regex.Pattern.compile("\\bbasari(?!li)\\p{L}*");
 
     /** The note says something is finished ("Lisans yenileme onayı tamamlandı"): maybe an open follow-up. */
     static final List<String> COMPLETION = List.of("tamamlandi", "tamamlanmistir", "tamamladi", "tamamladik", "bitti",
@@ -41,7 +47,7 @@ final class Lexicon {
             "^(?:bu\\s+)?(?:cok\\s+)?(kritik|acil|onemli|critical|urgent|important)(?:\\s+bir)?(?:\\s+(?:konu|is|durum|mesele|topic|issue|one))?(?:\\s+(?:bu|this is))?[.!\\s]*$");
 
     static final List<String> ACHIEVEMENT = List.of("basardik", "basardi", "tamamladik", "tamamlandi", "yayina aldik",
-            "yayina alindi", "canliya aldik", "canliya alindi", "teslim ettik", "rekor", "basari", "achieved",
+            "yayina alindi", "canliya aldik", "canliya alindi", "teslim ettik", "rekor", "achieved",
             "delivered", "launched", "shipped", "went live", "completed", "milestone", "released");
 
     static final List<String> AGENDA = List.of("gundem", "haftalik toplanti", "yonetim toplantisi", "ust yonetim",

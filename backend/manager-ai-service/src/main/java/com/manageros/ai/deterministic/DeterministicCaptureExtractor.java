@@ -85,11 +85,21 @@ public final class DeterministicCaptureExtractor {
         boolean forwardDate = date != null && (date.ambiguous() || date.date().isAfter(today));
         String withoutDate = date == null || date.start() < 0 ? body : blank(body, date.start(), date.end());
 
-        boolean positive = Text.hasAny(f, Lexicon.POSITIVE);
-        boolean development = Text.hasAny(f, Lexicon.DEVELOPMENT);
+        // A deadline is a future date, or any date introduced by "kadar" ("bugüne kadar").
+        boolean deadline = forwardDate || (date != null && Text.hasAny(f, List.of("kadar", "until", "by ")));
+        IntentClassifier.Result intent = IntentClassifier.classify(Text.fold(sentence), deadline, reminder != null);
+        boolean person = alias != null || ambiguousPerson || mention != null;
+
+        boolean positive = Text.hasAny(f, Lexicon.POSITIVE) || intent.signals().contains("praise");
+        boolean development = Text.hasAny(f, Lexicon.DEVELOPMENT) || intent.signals().contains("behaviour-change")
+                || intent.signals().contains("development-feedback");
         boolean negative = development || Text.hasAny(f, Lexicon.NEGATIVE);
         boolean followUpWords = Text.hasAny(f, Lexicon.FOLLOW_UP) || reminder != null;
-        boolean explicitAchievement = Text.hasAny(f, Lexicon.ACHIEVEMENT_EXPLICIT);
+        boolean explicitAchievement = Text.hasAny(f, Lexicon.ACHIEVEMENT_EXPLICIT) || Lexicon.ACHIEVEMENT_NOUN.matcher(f).find();
+        // Praise of a named person ("X başarılı bir analiz yaptı") is an observation, not a team achievement,
+        // unless the note explicitly asks to record it as an achievement.
+        boolean impliedAchievement = Text.hasAny(f, Lexicon.ACHIEVEMENT)
+                && !(person && intent.intent() != IntentClassifier.Intent.TASK);
         List<Contracts.FollowUpRef> refs = request.followUpsOrEmpty();
         FollowUpMatcher.Match target = null;
         if (!explicitAchievement && !refs.isEmpty() && (Text.hasAny(f, Lexicon.RESCHEDULE) || Text.hasAny(f, Lexicon.COMPLETION))) {
@@ -112,20 +122,28 @@ public final class DeterministicCaptureExtractor {
         } else if (Text.hasAny(f, Lexicon.IDEA)) {
             type = "STRATEGIC_IDEA";
             confidence = 0.65;
-        } else if ((explicitAchievement || Text.hasAny(f, Lexicon.ACHIEVEMENT)) && !forwardDate) {
+        } else if ((explicitAchievement || impliedAchievement) && !forwardDate) {
             type = "ACHIEVEMENT";
             confidence = explicitAchievement ? 0.8 : 0.65;
-        } else if ((alias != null || ambiguousPerson) && (positive || negative) && !forwardDate) {
-            // A judgement about a named person without a future date is an observation, even if it contains
-            // words such as "review", "deadline" or "gerekiyor".
+        } else if (person && intent.intent() == IntentClassifier.Intent.TASK) {
+            // Assignment, follow-up, waiting, reminder or a directive about a deliverable: a task. The person's
+            // name plays no part in this decision (IntentClassifier only sees aliases).
+            type = "FOLLOW_UP";
+            confidence = deadline || reminder != null ? 0.85 : 0.75;
+        } else if (person && intent.intent() == IntentClassifier.Intent.OBSERVATION) {
             type = "OBSERVATION";
-            confidence = 0.7;
-        } else if (followUpWords || forwardDate) {
+            confidence = 0.75;
+        } else if (person) {
+            // Neither reading is clearly supported ("Ahmet ithalat raporu."): propose the more likely one, but
+            // ask the manager to choose before anything can be saved.
+            type = intent.taskScore() > intent.observationScore() ? "FOLLOW_UP"
+                    : intent.observationScore() > intent.taskScore() ? "OBSERVATION"
+                    : followUpWords || forwardDate ? "FOLLOW_UP" : "OBSERVATION";
+            confidence = 0.45;
+            clarifications.add("INTENT_UNCLEAR");
+        } else if (followUpWords || forwardDate || intent.intent() == IntentClassifier.Intent.TASK) {
             type = "FOLLOW_UP";
             confidence = followUpWords && forwardDate ? 0.8 : 0.6;
-        } else if (alias != null || ambiguousPerson || mention != null) {
-            type = "OBSERVATION";
-            confidence = alias != null ? 0.65 : 0.45;
         } else {
             type = "FOLLOW_UP";
             confidence = 0.35;
@@ -186,6 +204,9 @@ public final class DeterministicCaptureExtractor {
                 ranges.add(mentionRange);
             }
             title = Text.truncate(TaskTitle.from(sentence, ranges), 120);
+            if (title.isBlank()) {
+                clarifications.add("TITLE_REQUIRED");
+            }
         } else if ("AGENDA_ITEM".equals(type) && THIS_TOPIC.matcher(f).find()) {
             // "Bu konuyu ... ekle": the topic must come from the same note, otherwise ask.
             if (previous != null && previous.title() != null && !previous.title().isBlank()) {
@@ -208,6 +229,8 @@ public final class DeterministicCaptureExtractor {
         if (reminder != null && ("FOLLOW_UP".equals(type) || "RESCHEDULE_FOLLOW_UP".equals(type))) {
             reminderText = reminder.text();
             if (reminder.timeMissing()) {
+                // Keep the day that was asked for; the manager adds the time or drops the reminder explicitly.
+                reminderDate = reminder.date();
                 clarifications.add("REMINDER_TIME_REQUIRED");
             } else if (reminder.dateMissing()) {
                 clarifications.add("AMBIGUOUS_REMINDER");

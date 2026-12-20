@@ -97,11 +97,22 @@ The daily briefing and dashboard are **not** AI. They are computed deterministic
 
 ## Smart Capture details
 
-- **Prompt:** `capture-extract@v2`. The model returns typed records and copies date and reminder phrases
+- **Prompt:** `capture-extract@v3`. The model returns typed records and copies date and reminder phrases
   verbatim (`dueDateText`, `reminderText`).
 - **Dates and reminders:** the AI service recomputes them with its deterministic engine
   (`RelativeDateParser`, `ReminderParser`) in the user's time zone. Model arithmetic is never trusted.
-  - A reminder without a clock time is dropped and turned into the `REMINDER_TIME_REQUIRED` question.
+  - A reminder without a clock time gets no instant. The proposal keeps the day the parser found
+    (`reminderDate`) and carries the `REMINDER_TIME_REQUIRED` question, so the app asks for a time. A time
+    is never taken from the model.
+- **Task or observation:** decided from combined signals, never from one keyword and never from the name
+  (`IntentClassifier` in the local engine, rule 14 in the prompt).
+  - Task signals: assignment ("görev verdim", "görevlendir"), follow or wait ("takip et", "dönüş bekliyorum"),
+    a deadline or reminder, and a directive verb (with more weight when it has a deliverable such as rapor or
+    doküman).
+  - Observation signals: praise or criticism, a past performance verb ("sundu", "aktifti"), and competency
+    words ("iletişim becerileri", "teknik konularda").
+  - When neither side clearly wins, the proposal is marked `INTENT_UNCLEAR` with low confidence. The app asks
+    the manager to choose and saves nothing until then. Fields the note did not contain are not invented.
   - Vague dates become `AMBIGUOUS_DATE`.
 - **People:** referred to only by alias. Unknown or ambiguous aliases become questions. The core never
   creates team members from AI output.
@@ -118,6 +129,6 @@ See [voice-capture.md](voice-capture.md) for the user guide, costs and limitatio
 
 ## Prompt changes
 
-Prompts are versioned files. To change one, add `<name>.v2.md`, bump the version in `PromptLibrary`, and keep
+Prompts are versioned files. To change one, add `<name>.v<N+1>.md`, bump the version in `PromptLibrary`, and keep
 the "never rank or judge people" rule. The prompt version is stored with every generated result, so output
 can be traced to the prompt that produced it.

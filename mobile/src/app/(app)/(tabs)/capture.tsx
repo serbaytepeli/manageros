@@ -224,7 +224,9 @@ export default function CaptureScreen() {
         <Body muted testID="capture-voice-status">
           {voice.recording ? t('capture.listening', { time: clock(voice.seconds) })
             : voice.state === 'processing' || transcribe.isPending ? t('capture.transcribing')
-              : analyze.isPending ? t('capture.analyzing') : t('capture.tapToSpeak')}
+              : analyze.isPending ? t('capture.analyzing')
+                // Without server-side speech the button opens keyboard dictation; say so instead of promising recording.
+                : speechAvailable ? t('capture.tapToSpeak') : t('capture.tapToDictate')}
         </Body>
         {voice.recording ? (
           <Row>
@@ -235,7 +237,9 @@ export default function CaptureScreen() {
       </View>
       {voice.denied ? <Notice tone="warning">{t('capture.micDenied')}</Notice> : null}
       {voice.failed ? <Notice tone="danger">{t('capture.micFailed')}</Notice> : null}
-      {dictationHint ? <Notice>{t('capture.dictationHint')}</Notice> : null}
+      {dictationHint ? (
+        <Notice testID="capture-dictation-hint">{`${t('capture.dictationHint')} ${t('capture.dictationSteps')}`}</Notice>
+      ) : null}
       {transcriptSimulated ? <Notice tone="warning">{t('capture.simulatedTranscript')}</Notice> : null}
       <InlineError error={transcribe.error} />
 

@@ -6,12 +6,16 @@ import { MemberPicker } from '../components/form';
 import { Body, Card, Chip, Choice, Field, Notice, Row, Wrap } from '../components/ui';
 import { spacing } from '../theme';
 import { addDays, formatDateTime, formatLongDate, today } from '../utils/date';
-import { CREATABLE_TYPES, EditIssue, FOLLOW_UP_ACTIONS, MEMBER_REQUIRED, ProposalEdit } from './buildRecords';
+import {
+  answerReminder, CORRECTABLE_TYPES, CREATABLE_TYPES, EditIssue, FOLLOW_UP_ACTIONS, MEMBER_REQUIRED, normalizeTime, ProposalEdit,
+  switchType,
+} from './buildRecords';
 
 const SENTIMENTS: Sentiment[] = ['POSITIVE', 'NEUTRAL', 'NEGATIVE'];
 const PRIORITIES: Priority[] = ['NORMAL', 'HIGH', 'CRITICAL'];
 /** Clarifications that are only informative: the record can still be saved as shown. */
-const NOTICES = ['REMINDER_TIME_REQUIRED', 'AMBIGUOUS_REMINDER', 'REMINDER_IN_PAST', 'DATE_IN_PAST', 'FOLLOW_UP_NOT_FOUND'];
+const NOTICES = ['REMINDER_IN_PAST', 'DATE_IN_PAST', 'FOLLOW_UP_NOT_FOUND'];
+const REMINDER_TIMES = ['09:00', '12:00', '18:00'];
 
 function Line({ label, value, testID }: { label: string; value: string; testID?: string }) {
   return (
@@ -43,6 +47,10 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
   const enabledCategories = categories.filter((c) => c.enabled);
   const memberChoices = p.candidateMembers.length > 1
     ? team.filter((m) => p.candidateMembers.some((c) => c.id === m.id)) : team;
+  const correctable = CORRECTABLE_TYPES.includes(p.type) && !isAction;
+  const chooseType = (ty: typeof e.type) => onChange(switchType(e, p, ty));
+  const typedTime = e.reminderTime.trim();
+  const timeInvalid = typedTime.length >= 4 && normalizeTime(typedTime) === null;
 
   return (
     <Card testID={`proposal-${p.proposalId}`}>
@@ -55,6 +63,25 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
           testID={`proposal-toggle-${p.proposalId}`}
         />
       </Row>
+
+      {/* Record type: correctable here, before saving, without opening the full editor. */}
+      {correctable && !editing ? (
+        <View style={{ gap: spacing.xs }} testID={`question-type-${p.proposalId}`}>
+          {issues.includes('type') ? <Body>{t('capture.questions.type')}</Body> : null}
+          <Row style={{ alignItems: 'center' }}>
+            <Body muted style={{ width: 104 }}>{t('capture.fields.type')}</Body>
+            <Wrap>
+              {CORRECTABLE_TYPES.map((ty) => (
+                <Chip key={ty} testID={`type-${ty}-${p.proposalId}`} label={t(`capture.types.${ty}`)}
+                  selected={!e.typeUnresolved && e.type === ty} onPress={() => chooseType(ty)} />
+              ))}
+            </Wrap>
+          </Row>
+          {issues.includes('type') ? (
+            <Body muted testID={`type-suggestion-${p.proposalId}`}>{t('capture.questions.typeSuggested', { type: t(`capture.types.${e.type}`) })}</Body>
+          ) : null}
+        </View>
+      ) : null}
 
       {isAction ? (
         <>
@@ -83,8 +110,8 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
         </>
       )}
       {e.reminderAt ? <Line label={t('capture.fields.reminder')} value={formatDateTime(e.reminderAt, lang)} testID={`proposal-reminder-${p.proposalId}`} /> : null}
-      {e.priority !== 'NORMAL' && (e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM') ? (
-        <Line label={t('followUps.priority')} value={t(`priority.${e.priority}`)} />
+      {e.type === 'FOLLOW_UP' || (e.type === 'AGENDA_ITEM' && e.priority !== 'NORMAL') ? (
+        <Line label={t('followUps.priority')} value={t(`priority.${e.priority}`)} testID={`proposal-priority-${p.proposalId}`} />
       ) : null}
 
       {/* Questions: only what cannot be decided safely without the manager. */}
@@ -129,6 +156,32 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
           </Wrap>
         </View>
       ) : null}
+      {issues.includes('reminder') ? (
+        <View style={{ gap: spacing.xs }} testID={`question-reminder-${p.proposalId}`}>
+          <Body>{e.reminderDate
+            ? t('capture.questions.reminderTimeFor', { date: formatLongDate(e.reminderDate, lang), text: p.reminderText ?? '' })
+            : t('capture.questions.reminderDay', { text: p.reminderText ?? '' })}</Body>
+          {!e.reminderDate ? (
+            <Wrap>
+              <Chip label={t('common.today')} testID={`answer-reminder-day-${p.proposalId}-today`} onPress={() => onChange(answerReminder(e, { date: today() }))} />
+              <Chip label={t('capture.tomorrow')} testID={`answer-reminder-day-${p.proposalId}-tomorrow`} onPress={() => onChange(answerReminder(e, { date: addDays(today(), 1) }))} />
+              {e.dueDate ? <Chip label={formatLongDate(e.dueDate, lang)} onPress={() => onChange(answerReminder(e, { date: e.dueDate }))} /> : null}
+            </Wrap>
+          ) : null}
+          <Wrap>
+            {REMINDER_TIMES.map((time) => (
+              <Chip key={time} label={time} testID={`answer-reminder-${p.proposalId}-${time}`}
+                selected={e.reminderTime === time} onPress={() => onChange(answerReminder(e, { time }))} />
+            ))}
+          </Wrap>
+          <Field label={t('capture.questions.reminderOtherTime')} placeholder={lang === 'tr' ? 'SS:DD' : 'HH:MM'} value={e.reminderTime} keyboardType="numbers-and-punctuation"
+            onChangeText={(v) => onChange(answerReminder(e, { time: v }))} testID={`answer-reminder-time-${p.proposalId}`}
+            error={timeInvalid ? t('capture.questions.reminderTimeInvalid')
+              : e.reminderDate && normalizeTime(typedTime) && !e.reminderAt ? t('capture.clarifications.REMINDER_IN_PAST') : undefined} />
+          <Chip label={t('capture.questions.reminderSkip')} testID={`answer-reminder-skip-${p.proposalId}`}
+            onPress={() => onChange(answerReminder(e, { skip: true }))} />
+        </View>
+      ) : null}
       {issues.includes('title') && !editing ? (
         <Field
           label={p.clarifications.includes('CONTEXT_REQUIRED') ? t('capture.questions.topic') : t('capture.questions.title')}
@@ -143,7 +196,7 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
       {editing && !isAction ? (
         <View style={{ gap: spacing.sm }}>
           <Wrap>
-            {CREATABLE_TYPES.map((ty) => <Chip key={ty} label={t(`capture.types.${ty}`)} selected={e.type === ty} onPress={() => onChange({ type: ty })} />)}
+            {CREATABLE_TYPES.map((ty) => <Chip key={ty} label={t(`capture.types.${ty}`)} selected={!e.typeUnresolved && e.type === ty} onPress={() => chooseType(ty)} />)}
           </Wrap>
           <Field label={t('observations.titleField')} value={e.title} onChangeText={(v) => onChange({ title: v })}
             error={issues.includes('title') ? t('common.required') : undefined} testID={`edit-title-${p.proposalId}`} />

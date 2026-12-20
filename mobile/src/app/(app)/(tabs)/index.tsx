@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { dashboardApi } from '../../../api/endpoints';
@@ -11,39 +10,13 @@ import type { FollowUpView } from '../../../api/types';
 import { FollowUpRow, ObservationRow } from '../../../components/rows';
 import { Body, Button, Card, ErrorView, Loading, Notice, Row, Screen, SectionTitle, Title } from '../../../components/ui';
 import { prioritizeBriefing } from '../../../dashboard/briefing';
+import { StatGrid } from '../../../dashboard/StatGrid';
 import { useSession } from '../../../stores/session';
-import { radius, spacing, usePalette } from '../../../theme';
+import { spacing } from '../../../theme';
 import { formatDate, formatTime } from '../../../utils/date';
 
-function Stat({ label, value, tone, onPress, testID }: {
-  label: string; value: number; tone?: 'danger' | 'warning'; onPress?: () => void; testID?: string;
-}) {
-  const p = usePalette();
-  const content = (
-    <>
-      <Body style={{ fontSize: 24, fontWeight: '700', color: tone && value > 0 ? p[tone] : p.text }}>{String(value)}</Body>
-      <Body muted>{label}</Body>
-    </>
-  );
-  if (!onPress) {
-    return <Card style={{ flex: 1, minWidth: 96, padding: spacing.md }}>{content}</Card>;
-  }
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${value}`}
-      accessibilityHint={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flex: 1, minWidth: 96, padding: spacing.md, gap: spacing.sm, borderWidth: 1, borderRadius: radius.lg,
-        borderColor: p.border, backgroundColor: p.surface, opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      {content}
-    </Pressable>
-  );
-}
+/** The Screen component pads its content by spacing.lg on both sides. */
+const SCREEN_INSET = spacing.lg * 2;
 
 /** Opens the follow-up list with the same view the card counts, so the number and the list always agree. */
 function openFollowUps(view: FollowUpView) {
@@ -90,19 +63,19 @@ export default function TodayScreen() {
     <Screen refreshing={refreshing} onRefresh={() => void refresh()} testID="dashboard">
       <Title>{t('dashboard.greeting', { name: user?.displayName?.split(' ')[0] ?? '' })}</Title>
       <Body muted>{formatDate(d.today, i18n.language)}</Body>
-      {updatedAt > 0 ? <Body muted testID="dashboard-updated" style={{ fontSize: 12 }}>{t('dashboard.lastUpdated', { time: formatTime(new Date(updatedAt)) })}</Body> : null}
+      {updatedAt > 0 ? <Body muted testID="dashboard-updated" style={{ fontSize: 12, lineHeight: 17 }}>{t('dashboard.lastUpdated', { time: formatTime(new Date(updatedAt)) })}</Body> : null}
       {refreshError ? (
         <Notice tone="danger">
           {`${t('dashboard.refreshFailed')} ${t(errorKey(refreshError), { defaultValue: t('errors.unknown') })}`}
         </Notice>
       ) : null}
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-        <Stat label={t('dashboard.todayFollowUps')} value={c.today} onPress={() => openFollowUps('TODAY')} testID="stat-TODAY" />
-        <Stat label={t('dashboard.overdue')} value={c.overdue} tone="danger" onPress={() => openFollowUps('OVERDUE')} testID="stat-OVERDUE" />
-        <Stat label={t('dashboard.critical')} value={c.critical} tone="warning" onPress={() => openFollowUps('CRITICAL')} testID="stat-CRITICAL" />
-        <Stat label={t('dashboard.waiting')} value={c.waiting} onPress={() => openFollowUps('WAITING')} testID="stat-WAITING" />
-      </View>
+      <StatGrid testID="dashboard-stats" horizontalInset={SCREEN_INSET} items={[
+        { key: 'TODAY', label: t('dashboard.todayFollowUps'), value: c.today, onPress: () => openFollowUps('TODAY') },
+        { key: 'OVERDUE', label: t('dashboard.overdue'), value: c.overdue, tone: 'danger', onPress: () => openFollowUps('OVERDUE') },
+        { key: 'CRITICAL', label: t('dashboard.critical'), value: c.critical, tone: 'warning', onPress: () => openFollowUps('CRITICAL') },
+        { key: 'WAITING', label: t('dashboard.waiting'), value: c.waiting, onPress: () => openFollowUps('WAITING') },
+      ]} />
 
       {b.weeklyReportReminder.due ? (
         <Card>
@@ -138,11 +111,11 @@ export default function TodayScreen() {
       <SectionTitle>{t('dashboard.recentObservations')}</SectionTitle>
       {d.recentObservations.slice(0, 3).map((o) => <ObservationRow key={o.id} item={o} />)}
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-        <Stat label={t('dashboard.activeMembers')} value={d.activeTeamMembers} />
-        <Stat label={t('dashboard.weeklyAgenda')} value={d.weeklyAgendaItems} />
-        <Stat label={t('dashboard.activeIdeas')} value={d.activeStrategicIdeas} />
-      </View>
+      <StatGrid horizontalInset={SCREEN_INSET} items={[
+        { key: 'MEMBERS', label: t('dashboard.activeMembers'), value: d.activeTeamMembers },
+        { key: 'AGENDA', label: t('dashboard.weeklyAgenda'), value: d.weeklyAgendaItems },
+        { key: 'IDEAS', label: t('dashboard.activeIdeas'), value: d.activeStrategicIdeas },
+      ]} />
     </Screen>
   );
 }

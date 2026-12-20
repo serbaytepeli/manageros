@@ -111,6 +111,44 @@ class SmartCaptureIT extends IntegrationTestBase {
     }
 
     @Test
+    void reminderWithoutTimeKeepsTheDayButNoInstant() throws Exception {
+        Session s = register();
+        createMember(s, "Ayşe", "Demir");
+        LocalDate tomorrow = LocalDate.now(ISTANBUL).plusDays(1);
+        aiReturns(record("FOLLOW_UP", "EMPLOYEE_A", "Bu konuyu takip et", null,
+                "\"reminderDate\":\"" + tomorrow + "\",\"reminderTime\":null,\"reminderText\":\"yarın hatırlat\"")
+                .replace("\"clarifications\":[]", "\"clarifications\":[\"REMINDER_TIME_REQUIRED\"]"));
+        JsonNode p = analyze(s, "Ayşe'ye bu konuyu yarın hatırlat.").path("proposals").get(0);
+        // No time was said, so nothing is scheduled; the day is offered back so the manager only adds a time.
+        assertThat(p.path("reminderAt").isNull()).isTrue();
+        assertThat(p.path("reminderDate").asString()).isEqualTo(tomorrow.toString());
+        assertThat(p.path("clarifications").toString()).contains("REMINDER_TIME_REQUIRED");
+        assertThat(p.path("needsClarification").asBoolean()).isTrue();
+    }
+
+    @Test
+    void unclearIntentIsPassedToTheManager() throws Exception {
+        Session s = register();
+        UUID ahmet = createMember(s, "Ahmet", "Yılmaz");
+        aiReturns(record("OBSERVATION", "EMPLOYEE_A", "İthalat raporu", null, null)
+                .replace("\"confidence\":0.9,\"clarifications\":[]", "\"confidence\":0.45,\"clarifications\":[\"INTENT_UNCLEAR\"]"));
+        JsonNode draft = analyze(s, "Ahmet ithalat raporu.");
+        JsonNode p = draft.path("proposals").get(0);
+        assertThat(p.path("clarifications").toString()).contains("INTENT_UNCLEAR");
+        assertThat(p.path("needsClarification").asBoolean()).isTrue();
+        assertThat(p.path("teamMemberId").asString()).isEqualTo(ahmet.toString());
+        // Nothing is saved until the manager confirms; the manager may confirm it as a follow-up instead.
+        assertThat(jdbc.queryForObject("select count(*) from observations where owner_id = ?", Integer.class, s.userId())).isZero();
+        Map<String, Object> confirm = Map.of("records", List.of(Map.of("type", "FOLLOW_UP", "proposalId", "p1",
+                "followUp", Map.of("title", "İthalat raporu", "teamMemberId", ahmet, "priority", "NORMAL",
+                        "recurrence", "NONE", "remindUntilCompleted", false))));
+        call(post("/api/v1/smart-capture/drafts/" + draft.path("id").asString() + "/confirm", s, confirm)
+                .header("Idempotency-Key", "intent-1"), 200);
+        assertThat(jdbc.queryForObject("select count(*) from follow_ups where owner_id = ?", Integer.class, s.userId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from observations where owner_id = ?", Integer.class, s.userId())).isZero();
+    }
+
+    @Test
     void reminderInThePastIsFlaggedNotSaved() throws Exception {
         Session s = register();
         LocalDate yesterday = LocalDate.now(ISTANBUL).minusDays(1);

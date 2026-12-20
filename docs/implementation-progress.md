@@ -160,3 +160,43 @@ Live API scenario results:
 - Compose did not pass `MANAGEROS_OPENAI_BASE_URL`, `MANAGEROS_OPENAI_MODEL`,
   `MANAGEROS_OPENAI_TRANSCRIPTION_MODEL` or `MANAGEROS_ANTHROPIC_EFFORT` to the AI service. They are now passed.
 - "haftaya" now means in one week (it was treated as vague). "Gelecek hafta" is still asked about.
+
+## Milestone 6 — Dashboard UI fixes and Smart Capture classification
+
+Results from runs in the development container on 20 December 2026.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Dashboard numbers clipped on iPhone (5, 2) | Fixed: the value has its own style, 26 pt with a 32 pt line height (it used to be 24 pt in a 21 pt line box) | Jest: `StatGrid.test.tsx` (0–9, 10, 25, 99, 100) |
+| "Yanıt / bekleniyo / r" | Fixed: 4 columns when the longest word fits, otherwise 2 × 2, or 1 column at very large text sizes; equal-width cards | Jest: `StatGrid.test.tsx` (TR/EN, widths 320–1024, font scale 1–3) |
+| Task vs observation (Ahmet task saved as an observation) | Fixed: `IntentClassifier` combines signals; the name has no influence; unclear notes become `INTENT_UNCLEAR` | JUnit: `IntentClassificationTest` (35 tests, each run with four aliases) |
+| Review: type, member, title, priority, date, reminder; type correction | Implemented | Jest: CaptureScreen, buildRecords |
+| Reminder without a time | Asks for a time on the requested day, or an explicit "Hatırlatmasız devam et". Saving is blocked until answered. | JUnit: VoiceCaptureScenariosTest, OutputValidatorTest; IT: SmartCaptureIT; Jest |
+| Microphone message when in-app speech is off | New TR/EN text, shown once; status text no longer says "Konuşmak için dokunun" | Jest: CaptureScreen |
+| External AI and speech integration | **Unchanged.** Still off by default; no keys were used. | — |
+| On a physical iPhone or Android device | **Not verified.** No device or simulator is available in the container. | Checklist in the pull request |
+
+| Check | Result |
+|---|---|
+| AI service unit tests | **189 passed, 0 failed** (`./gradlew cleanTest test`) |
+| Core unit tests | **16 passed, 0 failed** |
+| Core integration tests (Testcontainers PostgreSQL 16) | **25 passed, 0 failed** (`./gradlew integrationTest`) |
+| Mobile `tsc --noEmit` | Clean |
+| Mobile ESLint / `expo lint` | 0 errors. The one warning in `jest.setup.js` predates this change. |
+| Mobile Jest | **15 suites, 144 tests passed** |
+| `docker compose config` | Valid |
+| gitleaks (staged changes) | **No leaks** |
+| `npm audit --omit=dev --audit-level=high` (the CI gate) | Passes. 20 moderate transitive findings predate this change; no dependency was changed. |
+| Trivy | **Not run here:** the database download is blocked in this sandbox. CI runs it. |
+| End-to-end smoke test | **Not run for this milestone.** The API contract change is additive (`Proposal.reminderDate`). |
+
+API and data notes:
+- `Proposal.reminderDate` is a new nullable field. No schema migration was needed: drafts store proposals as
+  JSON and the new field is optional.
+- The capture prompt moved to `capture-extract@v3` (task vs observation rules, `INTENT_UNCLEAR`).
+
+Remaining work:
+- Check the dashboard and the review screen on a physical iPhone and an Android phone with Larger Text, and
+  in dark mode.
+- The local rule engine covers the documented phrasings. Unusual wording can still produce `INTENT_UNCLEAR`;
+  in that case the manager chooses, and nothing is saved silently.

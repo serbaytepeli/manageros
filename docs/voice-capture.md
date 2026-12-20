@@ -35,14 +35,20 @@ every result is labelled as simulated.
   Son tarih:   18 Aralık 2026, Cuma
   ```
 
-  A reminder line appears only when you asked for one. Priority, description and category are not asked
-  for. Only what was said is filled in.
+  The record type is shown as two chips (**Takip** / **Gözlem**), so you can correct it before saving; the
+  title and person stay. A follow-up also shows its priority. A reminder line appears only when you asked for
+  one. Only what was said is filled in.
 - **Actions:**
   - **Onayla ve kaydet** saves everything shown with one tap.
   - **Düzenle** opens the full fields.
   - **İptal** throws the draft away.
-- **Questions:** a card asks a short question when something is unclear: which person, which date, or which
-  existing task. Saving stays disabled until you answer.
+- **Questions:** a card asks a short question when something is unclear: which person, which date, which
+  existing task, whether it is a follow-up or an observation, or the time of a reminder. Saving stays
+  disabled until you answer.
+  - **Reminder without a time** ("perşembe bana hatırlat"): pick 09:00, 12:00 or 18:00, type another time, or
+    tap **Hatırlatmasız devam et**. The reminder is never dropped without your choice.
+  - **Task or observation unclear** ("Ahmet raporlarla ilgilenmeli."): the suggested type is shown; tap
+    **Takip** or **Gözlem**.
 - **Manual entry:** **Formla takip ekle** opens the normal follow-up form.
 
 ### What it understands
@@ -55,6 +61,9 @@ every result is labelled as simulated.
 | "Ayşe'nin SWIFT analizini yarına kadar tamamlaması gerekiyor. Kritik bir konu." | Critical follow-up for Ayşe, due tomorrow |
 | "Mehmet bugün toplantıda çok proaktif davrandı." | Positive observation |
 | "Ayşe'nin analiz dokümanlarında daha detaylı çalışması gerekiyor." | Development observation |
+| "Ahmet'e ithalat işlemleriyle ilgili bir görev oluştur." | Follow-up "İthalat işlemleri" (no date invented) |
+| "Ayşe'nin raporu hazırlaması gerekiyor." / "Ayşe'nin iletişim becerilerini geliştirmesi gerekiyor." | Follow-up / development observation |
+| "Ahmet raporlarla ilgilenmeli." | Type question: you choose follow-up or observation |
 | "Lisans yenileme onayı tamamlandı." | Completes the matching open follow-up |
 | "Ahmet'in ithalat işlemleri görevini pazartesiye ötele." | Moves that follow-up to Monday and keeps its reminder |
 | "SWIFT projesini zamanında tamamladık, bunu başarılarımıza ekle." | Achievement |
@@ -105,7 +114,7 @@ recalculated by the deterministic date engine, not taken from the model.
 
 | `MANAGEROS_SPEECH_PROVIDER` | What happens when you tap the microphone |
 |---|---|
-| `none` (default) | The app explains that server speech recognition is off and focuses the text box. Tap the microphone key on the iPhone keyboard (Dictation, Turkish) and speak. This is real voice input, free, and works in Expo Go. Apple processes the dictation according to the device's Siri & Dictation settings. |
+| `none` (default) | The status under the button reads "Klavye mikrofonuyla sesli yazmak için dokunun". Tapping it shows, once, "Uygulama içi sesli komut henüz etkinleştirilmedi. Şimdilik klavyenizdeki mikrofonu kullanarak komutunuzu sesli olarak yazabilirsiniz." and focuses the text box. Tap the microphone key on the iPhone keyboard (Dictation, Turkish) and speak. This is real voice input, free, and works in Expo Go. Apple processes the dictation according to the device's Siri & Dictation settings. |
 | `openai` | The app records audio and the backend sends it to the configured OpenAI-compatible transcription endpoint (`whisper-1` by default). Needs `MANAGEROS_OPENAI_API_KEY` and consent in the app. |
 | `simulated` | Development only. Returns a fixed, labelled transcript. Refused in `prod` unless explicitly allowed. |
 
@@ -160,6 +169,10 @@ no push server.
    foreground.
 
 ## 6. Dashboard
+
+- The counter cards use a 2 × 2 grid on phones and four columns when the screen is wide enough. The column
+  count is computed from the width and the system text size, so words such as "bekleniyor" never break
+  inside the word. At very large accessibility sizes the cards stack in one column.
 
 - The four cards (Bugün, Gecikmiş, Kritik, Yanıt bekleniyor) open **Takipler** filtered to the same view
   that produced the number. The filter row shows the count of the list below it. **Filtreyi kaldır** clears

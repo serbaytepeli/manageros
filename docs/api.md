@@ -172,6 +172,11 @@ Confirm records:
   - Rescheduling requires `dueDate`. A missing `reminderAt` keeps the existing reminder.
 - Proposals can include `reminderAt` (an instant, present only when the note asked for a reminder with a
   time), `targetFollowUp` and `candidateFollowUps`.
+- `reminderDate` (additive, nullable): the day of a requested reminder whose time was not given. It is set only
+  together with the `REMINDER_TIME_REQUIRED` clarification. The app asks for a time, or the manager explicitly
+  continues without a reminder.
+- The clarification `INTENT_UNCLEAR` means the note did not clearly say whether it is a follow-up or an
+  observation. The app requires the manager to choose before saving.
 - A draft can be confirmed once. Retrying with the same `Idempotency-Key` returns the first response.
   Another confirm returns `409 draft-not-pending`.
 
