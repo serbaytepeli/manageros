@@ -323,6 +323,10 @@ public class CaptureService {
                 clarifications.add("AMBIGUOUS_REMINDER");
             }
         }
+        // Asked for a reminder but gave no time: keep the day so the manager only adds a time (or drops it).
+        LocalDate reminderDate = reminderAt == null && r.reminderDate() != null && r.reminderTime() == null
+                && clarifications.contains("REMINDER_TIME_REQUIRED")
+                && (type == RecordType.FOLLOW_UP || type == RecordType.RESCHEDULE_FOLLOW_UP) ? r.reminderDate() : null;
         String sentiment = r.sentiment() != null && SENTIMENTS.contains(r.sentiment()) ? r.sentiment()
                 : type == RecordType.OBSERVATION ? "NEUTRAL" : null;
         String priority = r.priority() != null && PRIORITIES.contains(r.priority()) ? r.priority() : "NORMAL";
@@ -351,7 +355,7 @@ public class CaptureService {
                 competencyIds, dueDate, r.dueDateText(), priority, truncate(r.projectReference(), 200), impact,
                 category == null ? null : category.getId(), horizon, confidence, !clarifications.isEmpty(),
                 List.copyOf(clarifications), reminderAt, truncate(pseudo.reidentify(r.reminderText()), 200), target,
-                followUpCandidates);
+                followUpCandidates, reminderDate);
     }
 
     private static FollowUpCandidate candidate(FollowUpResponse f) {

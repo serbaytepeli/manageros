@@ -1,5 +1,7 @@
 import type { AgendaCategory, Proposal } from '../api/types';
-import { buildConfirmRecords, initialEdit, ProposalEdit, validateEdit } from '../capture/buildRecords';
+import {
+  answerReminder, buildConfirmRecords, initialEdit, normalizeTime, ProposalEdit, reminderInstant, switchType, validateEdit,
+} from '../capture/buildRecords';
 
 const MEMBER = '11111111-1111-1111-1111-111111111111';
 const CATEGORY: AgendaCategory = { id: 'cat-1', code: 'PROJECTS', name: 'Projeler', sortOrder: 1, enabled: true, builtIn: true, version: 0 };
@@ -120,4 +122,103 @@ describe('Smart Capture record building', () => {
     expect(r.observation).toBeUndefined();
     expect(r.followUp).toBeDefined();
   });
+
+  describe('task or observation correction', () => {
+    const unclear = proposal({
+      type: 'OBSERVATION', title: 'Raporlar', description: null, sourceText: 'Ahmet raporlarla ilgilenmeli.', confidence: 0.45,
+      needsClarification: true, clarifications: ['INTENT_UNCLEAR'], sentiment: null,
+    });
+
+    it('keeps an unclear proposal selected but blocks it until the type is chosen', () => {
+      const e = initialEdit(unclear);
+      expect(e.selected).toBe(true);
+      expect(e.typeUnresolved).toBe(true);
+      expect(validateEdit(e, [CATEGORY])).toContain('type');
+      expect(build(unclear)).toEqual([]);
+    });
+
+    it('saves a follow-up after the manager picks it, keeping the extracted title and person', () => {
+      const e = initialEdit(unclear);
+      const records = build(unclear, switchType(e, unclear, 'FOLLOW_UP'));
+      expect(records).toHaveLength(1);
+      expect(records[0].type).toBe('FOLLOW_UP');
+      expect(records[0].followUp).toMatchObject({ title: 'Raporlar', teamMemberId: MEMBER, dueDate: null, reminderAt: null });
+    });
+
+    it('saves an observation after the manager picks it, using the original sentence and a neutral tone', () => {
+      const e = initialEdit(unclear);
+      const records = build(unclear, switchType(e, unclear, 'OBSERVATION'));
+      expect(records).toHaveLength(1);
+      expect(records[0].observation).toMatchObject({ originalText: 'Ahmet raporlarla ilgilenmeli.', sentiment: 'NEUTRAL', teamMemberId: MEMBER });
+    });
+
+    it('lets the manager correct a confident follow-up into an observation', () => {
+      const task = proposal({ type: 'FOLLOW_UP', title: 'Raporu hazırla', description: null, sourceText: 'Ayşe raporu hazırlamalı.', sentiment: null });
+      const records = build(task, switchType(initialEdit(task), task, 'OBSERVATION'));
+      expect(records[0].type).toBe('OBSERVATION');
+      expect(records[0].observation?.originalText).toBe('Ayşe raporu hazırlamalı.');
+    });
+  });
+
+  describe('reminder without a time', () => {
+    const now = new Date(2026, 11, 16, 10, 0);
+    const pending = proposal({
+      type: 'FOLLOW_UP', title: 'Bütçeyi kontrol et', description: null, sentiment: null, reminderAt: null, reminderDate: '2026-12-17',
+      reminderText: 'perşembe', needsClarification: true, clarifications: ['REMINDER_TIME_REQUIRED'],
+    });
+
+    it('is never dropped silently: saving is blocked until a time is chosen or the reminder is skipped', () => {
+      const e = initialEdit(pending);
+      expect(e.reminderPending).toBe(true);
+      expect(e.reminderDate).toBe('2026-12-17');
+      expect(validateEdit(e, [CATEGORY])).toEqual(['reminder']);
+      expect(build(pending)).toEqual([]);
+    });
+
+    it('creates the reminder on the requested day at the chosen local time', () => {
+      const e = initialEdit(pending);
+      const patch = answerReminder(e, { time: '09:00' }, now);
+      expect(patch.reminderPending).toBe(false);
+      expect(patch.reminderAt).toBe(new Date(2026, 11, 17, 9, 0).toISOString());
+      const records = build(pending, patch);
+      expect(records[0].followUp?.reminderAt).toBe(new Date(2026, 11, 17, 9, 0).toISOString());
+    });
+
+    it('can continue without the reminder only by an explicit choice', () => {
+      const e = initialEdit(pending);
+      const records = build(pending, answerReminder(e, { skip: true }, now));
+      expect(records).toHaveLength(1);
+      expect(records[0].followUp?.reminderAt).toBeNull();
+    });
+
+    it('keeps asking for an invalid or past time', () => {
+      const e = initialEdit(pending);
+      expect(answerReminder(e, { time: '25:00' }, now).reminderPending).toBe(true);
+      expect(answerReminder(e, { date: '2026-12-16', time: '08:00' }, now)).toMatchObject({ reminderPending: true, reminderAt: null });
+    });
+
+    it('asks for the day too when only the day was unclear', () => {
+      const p = proposal({ ...pending, reminderDate: null, clarifications: ['AMBIGUOUS_REMINDER'] });
+      const e = initialEdit(p);
+      expect(answerReminder(e, { time: '12:00' }, now).reminderPending).toBe(true);
+      const withDay = { ...e, ...answerReminder(e, { date: '2026-12-17' }, now) };
+      expect(answerReminder(withDay, { time: '12:00' }, now)).toMatchObject({ reminderPending: false });
+    });
+
+    it('does not block an observation that has no reminder', () => {
+      const e = { ...initialEdit(pending), ...switchType(initialEdit(pending), pending, 'OBSERVATION') };
+      expect(validateEdit(e, [CATEGORY])).not.toContain('reminder');
+    });
+
+    it('normalises typed times', () => {
+      expect(normalizeTime('9')).toBe('09:00');
+      expect(normalizeTime('9:30')).toBe('09:30');
+      expect(normalizeTime('14.45')).toBe('14:45');
+      expect(normalizeTime('24:00')).toBeNull();
+      expect(normalizeTime('sabah')).toBeNull();
+      expect(reminderInstant(null, '09:00')).toBeNull();
+      expect(reminderInstant('2026-12-17', 'x')).toBeNull();
+    });
+  });
 });
+

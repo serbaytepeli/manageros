@@ -215,10 +215,10 @@ export function InlineError({ error }: { error: unknown }) {
   );
 }
 
-export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'warning' | 'danger' | 'success' }) {
+export function Notice({ children, tone = 'info', testID }: { children: ReactNode; tone?: 'info' | 'warning' | 'danger' | 'success'; testID?: string }) {
   const p = usePalette();
   return (
-    <View style={[styles.notice, { borderColor: p[tone], backgroundColor: p.surfaceAlt }]}>
+    <View testID={testID} style={[styles.notice, { borderColor: p[tone], backgroundColor: p.surfaceAlt }]}>
       <Text style={{ color: p.text, fontSize: 14 }}>{children}</Text>
     </View>
   );

@@ -202,6 +202,8 @@ export interface Proposal {
   reminderAt?: Instant | null; reminderText?: string | null;
   /** The existing follow-up a COMPLETE_FOLLOW_UP / RESCHEDULE_FOLLOW_UP proposal acts on. */
   targetFollowUp?: FollowUpCandidate | null; candidateFollowUps?: FollowUpCandidate[];
+  /** Requested reminder day when no time was said (clarification REMINDER_TIME_REQUIRED). */
+  reminderDate?: ISODate | null;
 }
 export interface FollowUpCandidate { id: UUID; title: string; teamMemberName: string | null; dueDate: ISODate | null; }
 export interface FollowUpActionRequest { followUpId: UUID; dueDate?: ISODate | null; reminderAt?: Instant | null; }

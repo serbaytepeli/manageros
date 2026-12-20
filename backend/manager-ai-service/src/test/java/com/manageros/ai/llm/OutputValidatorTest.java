@@ -111,6 +111,15 @@ class OutputValidatorTest {
     }
 
     @Test
+    void unclearIntentFromTheModelIsKeptForTheManager() throws Exception {
+        JsonNode root = mapper.readTree(record("\"type\":\"OBSERVATION\"")
+                .replace("\"confidence\":0.9,\"clarifications\":[]",
+                        "\"confidence\":0.4,\"clarifications\":[\"INTENT_UNCLEAR\",\"MADE_UP_CODE\"]"));
+        var r = OutputValidator.capture(root, voiceRequest()).get(0);
+        assertThat(r.clarifications()).contains("INTENT_UNCLEAR").doesNotContain("MADE_UP_CODE");
+    }
+
+    @Test
     void relativeDueDatesAreResolvedByTheDateEngineNotTheModel() throws Exception {
         // The model computed the wrong Friday; the verbatim words win.
         JsonNode root = mapper.readTree(record("\"type\":\"FOLLOW_UP\",\"dueDate\":\"2026-12-25\",\"dueDateText\":\"cumaya kadar\"")
@@ -127,7 +136,8 @@ class OutputValidatorTest {
                 .replace(",\"reminderText\":null,\"reminderDate\":null,\"reminderTime\":null", ""));
         var r = OutputValidator.capture(root, voiceRequest()).get(0);
         assertThat(r.reminderTime()).isNull();
-        assertThat(r.reminderDate()).isNull();
+        // The day comes from the manager's words ("perşembe" = 17 Dec), never the model's time "09:00".
+        assertThat(r.reminderDate()).isEqualTo(LocalDate.of(2026, 12, 17));
         assertThat(r.clarifications()).contains("REMINDER_TIME_REQUIRED");
     }
 

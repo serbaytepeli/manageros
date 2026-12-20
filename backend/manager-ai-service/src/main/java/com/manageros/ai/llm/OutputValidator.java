@@ -35,7 +35,7 @@ public final class OutputValidator {
             "TECHNICAL_IMPROVEMENT", "INNOVATION", "ENGINEERING_PRODUCTIVITY", "TEAM_DEVELOPMENT", "STRATEGIC_TRANSFORMATION");
     private static final Set<String> CLARIFICATIONS = Set.of("AMBIGUOUS_EMPLOYEE", "UNKNOWN_EMPLOYEE", "EMPLOYEE_REQUIRED",
             "AMBIGUOUS_DATE", "TITLE_REQUIRED", "AMBIGUOUS_FOLLOW_UP", "FOLLOW_UP_NOT_FOUND", "CONTEXT_REQUIRED",
-            "REMINDER_TIME_REQUIRED", "AMBIGUOUS_REMINDER");
+            "REMINDER_TIME_REQUIRED", "AMBIGUOUS_REMINDER", "INTENT_UNCLEAR");
     private static final Pattern REF = Pattern.compile("\\[([OMFGAS]\\d{1,4})]");
     private static final Pattern REF_ID = Pattern.compile("[OMFGAS]\\d{1,4}");
     private static final int MAX_RECORDS = 25;
@@ -107,6 +107,8 @@ public final class OutputValidator {
                 ReminderParser.Reminder reminder = ReminderParser.resolve(reminderText, request.today());
                 LocalDate modelDate = date(text(r, "reminderDate"));
                 if (reminder == null || reminder.timeMissing()) {
+                    // The day may be known ("perşembe hatırlat"); the time is never taken from the model.
+                    reminderDate = reminder != null && reminder.date() != null ? reminder.date() : null;
                     clarifications.add("REMINDER_TIME_REQUIRED");
                 } else {
                     reminderDate = reminder.date() != null ? reminder.date() : modelDate;

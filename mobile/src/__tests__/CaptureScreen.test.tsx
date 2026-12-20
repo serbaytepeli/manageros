@@ -226,7 +226,119 @@ describe('Smart Capture screen', () => {
     await renderScreen();
     await fireEvent.press(screen.getByTestId('capture-mic'));
     expect(mockVoice.start).not.toHaveBeenCalled();
-    expect(screen.getByText(/Klavyedeki mikrofon/)).toBeTruthy();
+    expect(screen.getByTestId('capture-dictation-hint')).toHaveTextContent(
+      'Uygulama içi sesli komut henüz etkinleştirilmedi. Şimdilik klavyenizdeki mikrofonu kullanarak komutunuzu sesli olarak yazabilirsiniz.',
+      { exact: false },
+    );
+    // The status under the button does not promise in-app recording when it is not available.
+    expect(screen.getByTestId('capture-voice-status')).toHaveTextContent('Klavye mikrofonuyla sesli yazmak için dokunun');
+    // Pressing again does not stack the message or show an error.
+    await fireEvent.press(screen.getByTestId('capture-mic'));
+    expect(screen.getAllByTestId('capture-dictation-hint')).toHaveLength(1);
+    expect(screen.queryByText(/hata|error/i)).toBeNull();
+  });
+
+  it('does not show the dictation message when in-app speech is configured', async () => {
+    await renderScreen();
+    expect(screen.getByTestId('capture-voice-status')).toHaveTextContent('Konuşmak için dokunun');
+    await fireEvent.press(screen.getByTestId('capture-mic'));
+    expect(mockVoice.start).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('capture-dictation-hint')).toBeNull();
+  });
+
+  it('shows type, member, title, priority and due date in the review', async () => {
+    analyze.mockResolvedValue(draftOf(proposal({ priority: 'CRITICAL', title: 'SWIFT raporu gönder' })));
+    await renderScreen();
+    await analyzeText();
+    expect(await screen.findByText('Yeni takip kaydı')).toBeTruthy();
+    expect(screen.getByTestId('proposal-title-p1')).toHaveTextContent('SWIFT raporu gönder');
+    expect(screen.getByTestId('proposal-member-p1')).toHaveTextContent('Ahmet Demir');
+    expect(screen.getByTestId('proposal-priority-p1')).toHaveTextContent('Kritik');
+    expect(screen.getByTestId('proposal-due-p1')).toHaveTextContent('18 Aralık 2026, Cuma');
+  });
+
+  it('asks whether an unclear note is a follow-up or an observation and saves the chosen type', async () => {
+    analyze.mockResolvedValue(draftOf(proposal({
+      type: 'OBSERVATION', title: 'Raporlar', sourceText: 'Ahmet raporlarla ilgilenmeli.', dueDate: null, dueDateText: null,
+      confidence: 0.45, needsClarification: true, clarifications: ['INTENT_UNCLEAR'],
+    })));
+    confirm.mockResolvedValue({ draftId: 'd-1', created: [{ type: 'FOLLOW_UP', id: 'f-1', proposalId: 'p1', title: 'Raporlar' }] });
+    await renderScreen();
+    await analyzeText('Ahmet raporlarla ilgilenmeli.');
+
+    expect(await screen.findByTestId('question-type-p1')).toBeTruthy();
+    expect(screen.getByText('Bu bir takip mi, yoksa gözlem mi? Kaydetmeden önce seçin.')).toBeTruthy();
+    expect(screen.getByTestId('type-suggestion-p1')).toHaveTextContent('Önerilen: Gözlem');
+    expect(screen.getByTestId('capture-confirm')).toBeDisabled();
+
+    await fireEvent.press(screen.getByTestId('type-FOLLOW_UP-p1'));
+    expect(screen.queryByTestId('type-suggestion-p1')).toBeNull();
+    expect(screen.getByTestId('proposal-title-p1')).toHaveTextContent('Raporlar');
+    expect(screen.getByTestId('proposal-member-p1')).toHaveTextContent('Ahmet Demir');
+    expect(screen.getByTestId('capture-confirm')).not.toBeDisabled();
+    await fireEvent.press(screen.getByTestId('capture-confirm'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    const records = confirm.mock.calls[0][1];
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ type: 'FOLLOW_UP', followUp: { title: 'Raporlar', teamMemberId: 'm-1', dueDate: null } });
+  });
+
+  it('lets the manager correct a follow-up into an observation before saving', async () => {
+    analyze.mockResolvedValue(draftOf(proposal({ sourceText: 'Ahmet toplantıda çok aktifti.', title: 'Toplantı' })));
+    confirm.mockResolvedValue({ draftId: 'd-1', created: [{ type: 'OBSERVATION', id: 'o-1', proposalId: 'p1', title: 'Toplantı' }] });
+    await renderScreen();
+    await analyzeText('Ahmet toplantıda çok aktifti.');
+    await fireEvent.press(await screen.findByTestId('type-OBSERVATION-p1'));
+    await fireEvent.press(screen.getByTestId('capture-confirm'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][1][0]).toMatchObject({
+      type: 'OBSERVATION', observation: { teamMemberId: 'm-1', originalText: 'Ahmet toplantıda çok aktifti.', sentiment: 'NEUTRAL' },
+    });
+  });
+
+  describe('reminder without a time', () => {
+    const pending = () => proposal({
+      reminderAt: null, reminderDate: '2027-03-18', reminderText: 'perşembe', needsClarification: true,
+      clarifications: ['REMINDER_TIME_REQUIRED'],
+    });
+
+    it('asks for a time and saves the reminder on the requested day', async () => {
+      analyze.mockResolvedValue(draftOf(pending()));
+      confirm.mockResolvedValue({ draftId: 'd-1', created: [{ type: 'FOLLOW_UP', id: 'f-1', proposalId: 'p1', title: 'x' }] });
+      await renderScreen();
+      await analyzeText('Perşembe bana hatırlat');
+      expect(await screen.findByTestId('question-reminder-p1')).toHaveTextContent('Hatırlatma istediniz (perşembe) ama saat belirtilmedi', { exact: false });
+      expect(screen.getByTestId('capture-confirm')).toBeDisabled();
+
+      await fireEvent.press(screen.getByTestId('answer-reminder-p1-09:00'));
+      expect(screen.queryByTestId('question-reminder-p1')).toBeNull();
+      expect(screen.getByTestId('proposal-reminder-p1')).toHaveTextContent('18 Mart 2027, Perşembe 09:00');
+      await fireEvent.press(screen.getByTestId('capture-confirm'));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0][1][0].followUp.reminderAt).toBe(new Date(2027, 2, 18, 9, 0).toISOString());
+    });
+
+    it('accepts a typed time', async () => {
+      analyze.mockResolvedValue(draftOf(pending()));
+      await renderScreen();
+      await analyzeText('Perşembe bana hatırlat');
+      await fireEvent.changeText(await screen.findByTestId('answer-reminder-time-p1'), '25:00');
+      expect(screen.getByTestId('capture-confirm')).toBeDisabled();
+      await fireEvent.changeText(screen.getByTestId('answer-reminder-time-p1'), '14:30');
+      expect(screen.getByTestId('proposal-reminder-p1')).toHaveTextContent('14:30', { exact: false });
+      expect(screen.getByTestId('capture-confirm')).not.toBeDisabled();
+    });
+
+    it('continues without the reminder only when the manager says so', async () => {
+      analyze.mockResolvedValue(draftOf(pending()));
+      confirm.mockResolvedValue({ draftId: 'd-1', created: [{ type: 'FOLLOW_UP', id: 'f-1', proposalId: 'p1', title: 'x' }] });
+      await renderScreen();
+      await analyzeText('Perşembe bana hatırlat');
+      await fireEvent.press(await screen.findByTestId('answer-reminder-skip-p1'));
+      await fireEvent.press(screen.getByTestId('capture-confirm'));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0][1][0].followUp.reminderAt).toBeNull();
+    });
   });
 
   it('starts listening when opened from the header microphone', async () => {

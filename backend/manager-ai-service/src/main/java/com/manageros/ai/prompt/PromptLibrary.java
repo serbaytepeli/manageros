@@ -20,7 +20,7 @@ public class PromptLibrary {
     public static final String CAPTURE = "capture-extract";
     public static final String REPORT = "report-generate";
     public static final String REFINE = "refine";
-    private static final String CAPTURE_VERSION = "v2";
+    private static final String CAPTURE_VERSION = "v3";
     private static final String VERSION = "v1";
 
     private final Prompt capture;

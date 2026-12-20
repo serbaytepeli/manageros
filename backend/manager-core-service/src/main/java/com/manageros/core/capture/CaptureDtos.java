@@ -46,7 +46,9 @@ public final class CaptureDtos {
             String projectReference, List<String> impactCategories, UUID agendaCategoryId, String timeHorizon,
             double confidence, boolean needsClarification, List<String> clarifications,
             Instant reminderAt, String reminderText, FollowUpCandidate targetFollowUp,
-            List<FollowUpCandidate> candidateFollowUps) {
+            List<FollowUpCandidate> candidateFollowUps,
+            /** The requested reminder day when the time was not said (REMINDER_TIME_REQUIRED); otherwise null. */
+            LocalDate reminderDate) {
     }
 
     public record DraftResponse(UUID id, String status, String inputText, String language, List<Proposal> proposals,

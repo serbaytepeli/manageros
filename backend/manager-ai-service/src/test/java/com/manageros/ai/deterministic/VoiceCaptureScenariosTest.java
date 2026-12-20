@@ -69,7 +69,9 @@ class VoiceCaptureScenariosTest {
     void reminderWithoutTimeIsNeverInvented() {
         var r = extract("[EMPLOYEE_A] cuma günü raporu göndersin, perşembe bana hatırlat.").get(0);
         assertThat(r.reminderTime()).isNull();
-        assertThat(r.reminderDate()).isNull();
+        // The day the manager said is kept so the app only has to ask for the time; the time is never guessed.
+        assertThat(r.reminderDate()).isEqualTo(LocalDate.of(2026, 12, 17));
+        assertThat(r.reminderText()).contains("perşembe");
         assertThat(r.clarifications()).contains("REMINDER_TIME_REQUIRED");
         assertThat(r.dueDate()).isEqualTo(LocalDate.of(2026, 12, 18));
     }

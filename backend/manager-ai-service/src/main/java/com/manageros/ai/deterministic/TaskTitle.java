@@ -20,6 +20,9 @@ public final class TaskTitle {
     private static final Set<String> FILLER = Set.of("gerekiyor", "gerek", "gerekli", "gereken", "lazim", "verdim",
             "verdik", "istedim", "istiyorum", "soyledim", "rica", "ettim", "gorev", "gorevi", "bir", "icin", "sure",
             "zaman", "olarak", "kadar", "bana", "lutfen", "gunu", "gunune", "gun", "de", "da", "ki", "is", "isi");
+    /** Assignment verbs that say a task exists but not what it is. */
+    private static final Set<String> ASSIGNMENT_WORDS = Set.of("olustur", "olusturun", "olusturdum", "ata", "atadim",
+            "ver", "verin", "ac", "actim", "tanimla", "tanimladim", "gorevlendirdim", "yeni", "gorevini", "gorevler");
     private static final Set<String> DROP_ANYWHERE = Set.of("kadar", "gunu", "gunune", "lutfen", "bana");
     /** Verb stems that read better as a different imperative in a title. */
     private static final java.util.Map<String, String> STEM_ALIASES = java.util.Map.of("bitir", "tamamla");
@@ -27,6 +30,15 @@ public final class TaskTitle {
     private static final Set<String> IMPERATIVE_3P = Set.of("sin", "sun");
     /** Instrumental after a vowel ("işlemleri-yle"); the possessive vowel before it stays. */
     private static final String[] INSTRUMENTAL = {"yla", "yle"};
+
+    /** A trailing clause that only states urgency (", konu çok acil ve kritik"); the priority carries it. */
+    private static final Pattern PRIORITY_CLAUSE = Pattern.compile(
+            "[,;]\\s*(?:(?:bu\\s+)?(?:konu|iş|is|durum|mesele)\\s+)?(?:[çc]ok\\s+)?(?:acil|kritik|[öo]nemli)"
+                    + "(?:\\s*(?:ve|,)\\s*(?:[çc]ok\\s+)?(?:acil|kritik|[öo]nemli))*(?:\\s+bir\\s+(?:konu|iş|is))?\\s*[.!]*\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /** "benim için", "bizim için": who benefits, not part of the task. */
+    private static final Pattern FOR_ME = Pattern.compile("\\b(?:benim|bizim)\\s+i[çc]in\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private TaskTitle() {
     }
@@ -37,6 +49,8 @@ public final class TaskTitle {
      */
     public static String from(String text, List<int[]> ranges) {
         String cleaned = remove(text, ranges);
+        cleaned = PRIORITY_CLAUSE.matcher(cleaned).replaceFirst("");
+        cleaned = FOR_ME.matcher(cleaned).replaceAll(" ");
         cleaned = PERSON.matcher(cleaned).replaceAll(" ");
         cleaned = cleaned.replaceAll("[\"“”.,;:!?()]+", " ").replaceAll("\\s+", " ").strip();
         List<String> words = new ArrayList<>();
@@ -47,7 +61,7 @@ public final class TaskTitle {
         }
         String title = imperative(words);
         if (title == null) {
-            title = String.join(" ", words);
+            title = topic(words);
         }
         return Text.capitalize(title.strip());
     }
@@ -76,6 +90,42 @@ public final class TaskTitle {
         String folded = Text.fold(stem);
         String finalStem = STEM_ALIASES.getOrDefault(folded, stem.toLowerCase(TR));
         return String.join(" ", object) + " " + finalStem;
+    }
+
+    /**
+     * Without a recognisable task verb, keeps only the topic: "ithalat işlemleriyle ilgili görev verdim" →
+     * "ithalat işlemleri". A bare assignment ("bir görev oluştur") has no topic and yields "" so the manager is
+     * asked for a title instead of getting an invented one.
+     */
+    private static String topic(List<String> words) {
+        List<String> out = new ArrayList<>(words);
+        while (!out.isEmpty()) {
+            String last = Text.fold(out.get(out.size() - 1));
+            if (FILLER.contains(last) || ASSIGNMENT_WORDS.contains(last)) {
+                out.remove(out.size() - 1);
+            } else {
+                break;
+            }
+        }
+        if (!out.isEmpty() && Set.of("ilgili", "hakkinda").contains(Text.fold(out.get(out.size() - 1)))) {
+            out.remove(out.size() - 1);
+            if (!out.isEmpty() && Text.fold(out.get(out.size() - 1)).equals("ile")) {
+                out.remove(out.size() - 1);
+            } else if (!out.isEmpty()) {
+                String w = out.get(out.size() - 1);
+                String fw = Text.fold(w);
+                for (String suffix : INSTRUMENTAL) {
+                    if (fw.endsWith(suffix) && fw.length() - suffix.length() >= 2) {
+                        out.set(out.size() - 1, w.substring(0, w.length() - suffix.length()));
+                        break;
+                    }
+                }
+            }
+        }
+        while (!out.isEmpty() && FILLER.contains(Text.fold(out.get(0)))) {
+            out.remove(0);
+        }
+        return String.join(" ", out);
     }
 
     /** Returns the verb stem of a nominalised or 3rd-person imperative verb, or null if it is not one. */
