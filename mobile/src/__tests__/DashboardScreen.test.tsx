@@ -64,7 +64,7 @@ describe('Dashboard', () => {
   it.each([['TODAY'], ['OVERDUE'], ['CRITICAL'], ['WAITING']])('opens the follow-up list filtered by %s', async (view) => {
     await renderScreen();
     await fireEvent.press(screen.getByTestId(`stat-${view}`));
-    expect(router.navigate).toHaveBeenCalledWith({ pathname: '/follow-ups', params: { view } });
+    expect(router.navigate).toHaveBeenCalledWith({ pathname: '/follow-ups', params: { view, at: expect.any(String) } });
   });
 
   it('shows the counts on accessible buttons', async () => {

@@ -1,19 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView } from 'react-native';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { followUpApi } from '../../../api/endpoints';
 import { keys } from '../../../api/queries';
 import type { FollowUpView } from '../../../api/types';
 import { FollowUpRow } from '../../../components/rows';
-import { Body, Button, Chip, Empty, ErrorView, Loading, Row, Screen } from '../../../components/ui';
+import { Body, Button, Chip, Empty, ErrorView, Loading, Screen } from '../../../components/ui';
 import { spacing } from '../../../theme';
 import { today } from '../../../utils/date';
 
-const VIEWS: FollowUpView[] = ['OPEN', 'TODAY', 'OVERDUE', 'UPCOMING', 'CRITICAL', 'WAITING', 'COMPLETED', 'ALL'];
-const DEFAULT_VIEW: FollowUpView = 'OPEN';
+const VIEWS: FollowUpView[] = ['ALL', 'OPEN', 'TODAY', 'OVERDUE', 'UPCOMING', 'CRITICAL', 'WAITING', 'COMPLETED'];
+/** Opening the tab from the tab bar shows everything; "Tümü" also clears any filter. */
+const DEFAULT_VIEW: FollowUpView = 'ALL';
 
 function asView(value: string | undefined): FollowUpView | null {
   return value && (VIEWS as string[]).includes(value) ? (value as FollowUpView) : null;
@@ -21,12 +22,15 @@ function asView(value: string | undefined): FollowUpView | null {
 
 export default function FollowUpsScreen() {
   const { t } = useTranslation();
-  const params = useLocalSearchParams<{ view?: string }>();
+  // `view` comes from a dashboard card (?view=OVERDUE) or the tab bar (?view=ALL); `at` makes a repeated tap
+  // count as a new request. The selection is local state otherwise, so coming back from a task detail (which
+  // does not change these params) keeps the filter the manager chose.
+  const params = useLocalSearchParams<{ view?: string; at?: string }>();
   const [view, setView] = useState<FollowUpView>(asView(params.view) ?? DEFAULT_VIEW);
-  // A dashboard card opens this tab with ?view=OVERDUE etc.; the filter follows the latest card tapped.
-  const [lastParam, setLastParam] = useState(params.view);
-  if (params.view !== lastParam) {
-    setLastParam(params.view);
+  const request = `${params.view ?? ''}|${params.at ?? ''}`;
+  const [lastRequest, setLastRequest] = useState(request);
+  if (request !== lastRequest) {
+    setLastRequest(request);
     const requested = asView(params.view);
     if (requested) {
       setView(requested);
@@ -34,27 +38,20 @@ export default function FollowUpsScreen() {
   }
   const list = useQuery({ queryKey: keys.followUps(view), queryFn: () => followUpApi.search({ view, size: 100 }) });
 
-  const clearFilter = () => {
-    setView(DEFAULT_VIEW);
-    router.setParams({ view: undefined });
-  };
-
   return (
     <Screen refreshing={list.isFetching && !list.isPending} onRefresh={() => void list.refetch()} testID="follow-ups">
       <Button label={t('followUps.add')} onPress={() => router.push('/follow-up/edit')} testID="follow-up-add" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+      {/* Filters wrap onto as many rows as the width and text size need: no horizontal scrolling, no clipping. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }} testID="follow-up-filters">
         {VIEWS.map((v) => <Chip key={v} label={t(`followUps.views.${v}`)} selected={view === v} onPress={() => setView(v)} testID={`view-${v}`} />)}
-      </ScrollView>
+      </View>
       {view !== DEFAULT_VIEW ? (
-        <Row>
-          <Body muted style={{ flex: 1 }} testID="follow-up-filter">
-            {/* The count comes from the same filtered list shown below, never from a stale or loading state. */}
-            {list.data
-              ? t('followUps.filteredBy', { view: t(`followUps.views.${view}`), count: list.data.totalItems })
-              : t(`followUps.views.${view}`)}
-          </Body>
-          <Chip label={`✕ ${t('followUps.clearFilter')}`} onPress={clearFilter} testID="follow-up-clear-filter" />
-        </Row>
+        <Body muted testID="follow-up-filter">
+          {/* The count comes from the same filtered list shown below, never from a stale or loading state. */}
+          {list.data
+            ? t('followUps.filteredBy', { view: t(`followUps.views.${view}`), count: list.data.totalItems })
+            : t(`followUps.views.${view}`)}
+        </Body>
       ) : null}
       {list.isPending ? <Loading /> : list.isError ? <ErrorView error={list.error} onRetry={() => void list.refetch()} /> : null}
       {list.data?.items.length === 0 ? <Empty /> : null}
