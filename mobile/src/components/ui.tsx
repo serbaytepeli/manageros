@@ -6,6 +6,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { errorKey } from '../api/errors';
+import { openChatGptUsage } from '../settings/chatgpt';
 import { Palette, radius, spacing, usePalette } from '../theme';
 
 export function Screen({ children, refreshing, onRefresh, padded = true, testID }: {
@@ -209,10 +210,21 @@ export function InlineError({ error }: { error: unknown }) {
   if (!error) {
     return null;
   }
-  return (
+  const key = errorKey(error);
+  const message = (
     <Text accessibilityRole="alert" style={{ color: p.danger }}>
-      {t(errorKey(error), { defaultValue: t('errors.unknown') })}
+      {t(key, { defaultValue: t('errors.unknown') })}
     </Text>
+  );
+  if (key !== 'errors.chatgpt-usage-limit') {
+    return message;
+  }
+  // ChatGPT plan limit: "Manage usage" (ChatGPT settings → Usage) is the primary action.
+  return (
+    <View style={{ gap: 8 }}>
+      {message}
+      <Button label={t('chatgpt.manageUsage')} onPress={openChatGptUsage} testID="manage-usage" />
+    </View>
   );
 }
 

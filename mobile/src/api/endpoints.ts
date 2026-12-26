@@ -1,6 +1,7 @@
 import { http, newIdempotencyKey } from './client';
 import type {
   Achievement, AchievementRequest, AgendaCategory, AgendaItem, AgendaItemRequest, AiStatus, Briefing, CaptureDraft,
+  ChatGptConnectStart, ChatGptModels, ChatGptStatus,
   Competency, ConfirmRecord, ConfirmResponse, Coverage, Dashboard, FollowUp, FollowUpCounts, FollowUpDetail,
   FollowUpRequest, FollowUpStatus, FollowUpView, GenerateReportRequest, ISODate, MeetingNote, MeetingNoteRequest,
   MemberStatus, Observation, ObservationRequest, PageResponse, PreferencesResponse, ReportResponse, ReportSummary,
@@ -152,6 +153,17 @@ export const aiApi = {
   usage: (days = 30) => r<UsageSummary>('/api/v1/ai-usage', { query: { days } }),
   refine: (text: string, instruction: string, language: string) =>
     r<{ original: string; refined: string; simulated: boolean; provider: string }>('/api/v1/ai/refine', { method: 'POST', body: { text, instruction, language } }),
+};
+
+/** The manager's own ChatGPT plan connection. The sign-in itself runs in a browser on the ManagerOS Mac. */
+export const chatGptApi = {
+  status: () => r<ChatGptStatus>('/api/v1/ai/chatgpt'),
+  connect: (newAccount = false) => r<ChatGptConnectStart>('/api/v1/ai/chatgpt/connect', { method: 'POST', body: { newAccount } }),
+  recheck: () => r<ChatGptStatus>('/api/v1/ai/chatgpt/recheck', { method: 'POST' }),
+  models: () => r<ChatGptModels>('/api/v1/ai/chatgpt/models'),
+  selectModel: (model: string) => r<ChatGptModels>('/api/v1/ai/chatgpt/model', { method: 'PUT', body: { model } }),
+  disconnect: (forgetAccount = false) =>
+    r<{ revoked: boolean; hadTokens: boolean }>('/api/v1/ai/chatgpt/connection', { method: 'DELETE', query: { forgetAccount } }),
 };
 
 export const captureApi = {

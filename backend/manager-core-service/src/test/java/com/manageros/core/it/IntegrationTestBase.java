@@ -45,6 +45,7 @@ public abstract class IntegrationTestBase {
     static final MockWebServer AI = new MockWebServer();
     static final Map<String, String> AI_RESPONSES = new ConcurrentHashMap<>();
     static final List<RecordedRequest> AI_REQUESTS = new CopyOnWriteArrayList<>();
+    static final Map<String, Integer> AI_STATUS = new ConcurrentHashMap<>();
 
     static {
         POSTGRES.start();
@@ -59,7 +60,8 @@ public abstract class IntegrationTestBase {
                 if (body == null) {
                     return new MockResponse().setResponseCode(503);
                 }
-                return new MockResponse().setHeader("Content-Type", "application/json").setBody(body);
+                return new MockResponse().setResponseCode(AI_STATUS.getOrDefault(request.getPath(), 200))
+                        .setHeader("Content-Type", "application/json").setBody(body);
             }
         });
         try {
@@ -85,6 +87,7 @@ public abstract class IntegrationTestBase {
     void resetAi() {
         AI_REQUESTS.clear();
         AI_RESPONSES.clear();
+        AI_STATUS.clear();
         AI_RESPONSES.put("/internal/v1/info", """
                 {"provider":"deterministic","model":"rules","simulated":true,"external":false,"processingDestination":"local",
                  "speechProvider":"none","speechAvailable":false,"speechExternal":false,"speechSimulated":false}""");

@@ -3,6 +3,7 @@ package com.manageros.ai.config;
 import tools.jackson.databind.ObjectMapper;
 import com.manageros.ai.deterministic.DeterministicProvider;
 import com.manageros.ai.llm.AnthropicModelClient;
+import com.manageros.ai.llm.ChatGptSubscriptionModelClient;
 import com.manageros.ai.llm.LlmProvider;
 import com.manageros.ai.llm.OpenAiModelClient;
 import com.manageros.ai.llm.OpenAiSpeechProvider;
@@ -35,6 +36,8 @@ public class ProviderConfiguration {
         AiProvider provider = switch (props.provider()) {
             case AiServiceProperties.ANTHROPIC -> new LlmProvider(new AnthropicModelClient(props.anthropic()), prompts, mapper);
             case AiServiceProperties.OPENAI -> new LlmProvider(new OpenAiModelClient(props.openai(), mapper), prompts, mapper);
+            case AiServiceProperties.CHATGPT_SUBSCRIPTION ->
+                    new LlmProvider(new ChatGptSubscriptionModelClient(props.chatgpt(), mapper), prompts, mapper);
             default -> new DeterministicProvider();
         };
         log.info("AI provider: {} (model={}, external={}, simulated={})", provider.name(), provider.model(),

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { aiApi } from '../../api/endpoints';
+import { ChatGptPlanBadge } from '../../settings/ChatGptCard';
 import { Body, Button, Card, Choice, Field, InlineError, Notice, Screen } from '../../components/ui';
 
 const INSTRUCTIONS = [
@@ -22,6 +23,7 @@ export default function CoachScreen() {
   return (
     <Screen>
       <Notice>{t('coach.hint')}</Notice>
+      <ChatGptPlanBadge />
       <Field label={t('coach.input')} value={text} onChangeText={setText} multiline maxLength={8000} testID="coach-input" />
       <Choice label={t('coach.instruction')} options={INSTRUCTIONS} value={instruction} onChange={(v) => v && setInstruction(v)} labelFor={(x) => t(`refine.${x}`)} />
       <Button label={t('coach.run')} loading={run.isPending} disabled={!text.trim()} onPress={() => run.mutate()} testID="coach-run" />

@@ -463,6 +463,21 @@
         },
         "type": "object"
       },
+      "Attempt": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "BriefingResponse": {
         "properties": {
           "critical": {
@@ -814,6 +829,30 @@
         ],
         "type": "object"
       },
+      "ConnectRequest": {
+        "properties": {
+          "newAccount": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ConnectStart": {
+        "properties": {
+          "callbackPort": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "connectUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ConvertToAchievementRequest": {
         "properties": {
           "achievedOn": {
@@ -1061,6 +1100,17 @@
             "type": "string"
           },
           "pushEnabled": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "Disconnected": {
+        "properties": {
+          "hadTokens": {
+            "type": "boolean"
+          },
+          "revoked": {
             "type": "boolean"
           }
         },
@@ -1850,6 +1900,44 @@
         ],
         "type": "object"
       },
+      "Model": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ModelRequest": {
+        "properties": {
+          "model": {
+            "maxLength": 120,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "type": "object"
+      },
+      "Models": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            },
+            "type": "array"
+          },
+          "selected": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "MonthCount": {
         "properties": {
           "count": {
@@ -2071,6 +2159,18 @@
           "totalPages": {
             "format": "int32",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "PendingView": {
+        "properties": {
+          "connectUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "type": "object"
@@ -2669,6 +2769,43 @@
         "required": [
           "until"
         ],
+        "type": "object"
+      },
+      "Status": {
+        "properties": {
+          "connectedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "inProgress": {
+            "type": "boolean"
+          },
+          "lastAttempt": {
+            "$ref": "#/components/schemas/Attempt"
+          },
+          "lastErrorAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastErrorCode": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/PendingView"
+          },
+          "providerActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "StatusUpdateRequest": {
@@ -4035,6 +4172,162 @@
         },
         "tags": [
           "AI"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt": {
+      "get": {
+        "operationId": "status_2",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "ChatGPT plan connection status (no tokens)",
+        "tags": [
+          "ChatGPT plan"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt/connect": {
+      "post": {
+        "operationId": "connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectStart"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Start Sign in with ChatGPT; open the returned URL in a browser on the ManagerOS computer",
+        "tags": [
+          "ChatGPT plan"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt/connection": {
+      "delete": {
+        "operationId": "disconnect",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "forgetAccount",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disconnected"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Disconnect: revoke the refresh token and erase the tokens",
+        "tags": [
+          "ChatGPT plan"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt/model": {
+      "put": {
+        "operationId": "selectModel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Models"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Select the ChatGPT model used for this account's AI features",
+        "tags": [
+          "ChatGPT plan"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt/models": {
+      "get": {
+        "operationId": "models",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Models"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Models available to the connected ChatGPT account",
+        "tags": [
+          "ChatGPT plan"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt/recheck": {
+      "post": {
+        "operationId": "recheck",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Check the connected account again (model list and eligibility) and return the status",
+        "tags": [
+          "ChatGPT plan"
         ]
       }
     },

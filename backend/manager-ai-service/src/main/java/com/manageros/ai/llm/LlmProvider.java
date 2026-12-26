@@ -117,7 +117,7 @@ public class LlmProvider implements AiProvider {
         log.info("AI call completed: provider={} model={} inputTokens={} outputTokens={} latencyMs={}",
                 client.provider(), client.model(), result.inputTokens(), result.outputTokens(), latency);
         return new Contracts.Usage(client.provider(), client.model(), result.inputTokens(), result.outputTokens(), latency,
-                false, Pricing.estimate(client.model(), result.inputTokens(), result.outputTokens()));
+                false, client.billedPerToken() ? Pricing.estimate(client.model(), result.inputTokens(), result.outputTokens()) : null);
     }
 
     private String write(JsonNode node) {

@@ -32,6 +32,7 @@ jest.mock('../api/queries', () => ({
   useCategories: () => ({ data: [{ id: 'cat-1', name: 'Projeler', enabled: true }], isPending: false }),
   useAiStatus: () => ({ data: mockAiStatus, isPending: false }),
   invalidateRecords: jest.fn(async () => undefined),
+  useChatGptStatus: () => ({ data: undefined }),
 }));
 jest.mock('../capture/useVoiceCapture', () => ({
   useVoiceCapture: (onRecorded: (uri: string) => Promise<void>) => {

@@ -1,5 +1,7 @@
 package com.manageros.core.ai;
 
+import com.manageros.core.ai.chatgpt.ChatGptConnectionService;
+import com.manageros.core.ai.chatgpt.SubscriptionContext;
 import com.manageros.core.common.error.ApiException;
 import com.manageros.core.common.error.ConflictException;
 import com.manageros.core.common.error.RateLimitedException;
@@ -28,17 +30,23 @@ public class AiGateway {
                            boolean speechSimulated) {
     }
 
+    public static final String CHATGPT_SUBSCRIPTION = "chatgpt_subscription";
+    private static final String SPEECH_FEATURE = "SPEECH_TO_TEXT";
+
     private final AiServiceClient client;
     private final PreferencesService preferences;
     private final AiUsageService usage;
     private final AiProperties properties;
+    private final ChatGptConnectionService chatGpt;
     private final AtomicReference<CachedInfo> cachedInfo = new AtomicReference<>();
     private final ConcurrentHashMap<String, Boolean> inFlight = new ConcurrentHashMap<>();
 
     private record CachedInfo(AiContracts.ProviderInfo info, Instant fetchedAt) {
     }
 
-    public AiGateway(AiServiceClient client, PreferencesService preferences, AiUsageService usage, AiProperties properties) {
+    public AiGateway(AiServiceClient client, PreferencesService preferences, AiUsageService usage, AiProperties properties,
+                     ChatGptConnectionService chatGpt) {
+        this.chatGpt = chatGpt;
         this.client = client;
         this.preferences = preferences;
         this.usage = usage;
@@ -84,6 +92,10 @@ public class AiGateway {
             throw new ConflictException("external-ai-consent-required",
                     "External AI processing requires your explicit consent: " + info.processingDestination());
         }
+        if (!speech && isChatGptSubscription(info)) {
+            // Only this manager's own ChatGPT connection can be used; never another account's, never a paid API.
+            chatGpt.checkUsable(ownerId);
+        }
         if (usage.usedInLast24h(ownerId) >= properties.dailyRequestLimitPerUser()) {
             throw new RateLimitedException("ai-usage-limit", "Daily AI usage limit reached");
         }
@@ -100,16 +112,43 @@ public class AiGateway {
             throw new ConflictException("ai-request-in-progress", "An identical AI request is already in progress");
         }
         long start = System.nanoTime();
+        boolean subscription = !SPEECH_FEATURE.equals(feature) && isChatGptSubscription(providerInfo());
+        SubscriptionContext.Credential credential = null;
         try {
-            T result = call.get();
+            T result;
+            if (subscription) {
+                credential = chatGpt.credentialFor(ownerId);
+                result = SubscriptionContext.with(credential, call);
+            } else {
+                result = call.get();
+            }
             usage.record(ownerId, feature, usageOf.apply(result), "SUCCESS", elapsed(start));
+            if (credential != null) {
+                chatGpt.onAiSuccess(ownerId, credential.accessToken());
+            }
             return result;
         } catch (ApiException e) {
             usage.record(ownerId, feature, null, e.getCode().contains("timeout") ? "TIMEOUT" : "FAILED", elapsed(start));
+            if (credential != null && e.getCode().startsWith("chatgpt-")) {
+                // Tied to the token this request used, so a late failure cannot mark a newer connection.
+                chatGpt.onAiError(ownerId, e.getCode(), credential.accessToken());
+            }
             throw e;
         } finally {
             inFlight.remove(key);
         }
+    }
+
+    public boolean chatGptSubscriptionActive() {
+        try {
+            return isChatGptSubscription(providerInfo());
+        } catch (ApiException e) {
+            return false;
+        }
+    }
+
+    private static boolean isChatGptSubscription(AiContracts.ProviderInfo info) {
+        return CHATGPT_SUBSCRIPTION.equals(info.provider());
     }
 
     public int dailyLimit() {

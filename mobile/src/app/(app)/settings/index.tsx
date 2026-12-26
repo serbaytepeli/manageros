@@ -9,6 +9,7 @@ import type { PreferencesResponse } from '../../../api/types';
 import { signOut } from '../../../auth/actions';
 import { Body, Button, Card, Choice, ErrorView, Field, InlineError, Loading, Notice, Row, Screen, SectionTitle, Toggle } from '../../../components/ui';
 import { API_BASE_URL } from '../../../config/env';
+import { ChatGptCard } from '../../../settings/ChatGptCard';
 import { setLanguage } from '../../../i18n';
 import { useSession } from '../../../stores/session';
 import { useSettings } from '../../../stores/settings';
@@ -110,6 +111,7 @@ export default function SettingsScreen() {
                 <Toggle label={t('settings.externalConsent')} value={status.consentGranted} onChange={(v) => consent.mutate(v)} testID="ai-consent" />
               </>
             ) : null}
+            {status.provider === 'chatgpt_subscription' ? <ChatGptCard /> : null}
           </>
         ) : null}
         {usage.data ? (

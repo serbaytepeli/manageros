@@ -75,10 +75,17 @@ public class SignatureVerificationFilter extends OncePerRequestFilter {
             reject(response, request, "timestamp outside allowed window");
             return;
         }
+        String subscriptionToken = request.getHeader(RequestSignatureVerifier.SUBSCRIPTION_TOKEN_HEADER);
+        String subscriptionModel = request.getHeader(RequestSignatureVerifier.SUBSCRIPTION_MODEL_HEADER);
         if (!RequestSignatureVerifier.verify(properties.internalSecret(), ts, request.getMethod(), request.getRequestURI(),
-                body, signature)) {
+                body, subscriptionToken, subscriptionModel, signature)) {
             reject(response, request, "signature mismatch");
             return;
+        }
+        if (subscriptionToken != null && !subscriptionToken.isBlank()) {
+            // Held only for this request; never logged or stored (see SubscriptionCredential).
+            request.setAttribute(com.manageros.ai.llm.SubscriptionCredential.REQUEST_ATTRIBUTE,
+                    new com.manageros.ai.llm.SubscriptionCredential(subscriptionToken, subscriptionModel));
         }
         chain.doFilter(new CachedBodyRequest(request, body), response);
     }
