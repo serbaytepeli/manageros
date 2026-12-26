@@ -11,8 +11,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Rule-based Smart Capture: splits free text into sentences and proposes one record per sentence. It is
- * intentionally conservative: uncertain employees and dates are left for the manager to clarify.
+ * Rule-based Smart Capture. The note is read as a whole: sentences that only add a deadline, a reminder or a
+ * priority to the previous task are merged into it, and a sentence that hands different work to different people
+ * becomes one record per person (see {@link CaptureContext}). It is intentionally conservative: uncertain
+ * employees and dates are left for the manager to clarify.
  */
 public final class DeterministicCaptureExtractor {
 
@@ -32,29 +34,81 @@ public final class DeterministicCaptureExtractor {
         LocalDate today = request.today();
         Set<String> roster = new LinkedHashSet<>();
         request.teamOrEmpty().forEach(r -> roster.add(r.alias()));
-        List<Contracts.ProposedRecord> out = new ArrayList<>();
+        List<String> units = new ArrayList<>();
         for (String sentence : Text.sentences(request.text())) {
-            Matcher modifier = Lexicon.MODIFIER_ONLY.matcher(Text.fold(sentence).strip());
-            if (modifier.matches() && !out.isEmpty()) {
-                // "Kritik bir konu." qualifies the previous record instead of becoming a record of its own.
-                out.set(out.size() - 1, withPriority(out.get(out.size() - 1), priorityOf(Text.fold(sentence))));
-                continue;
+            units.addAll(CaptureContext.splitByPerson(sentence, roster::contains));
+        }
+        // Group each record's sentence with the sentences that only continue it.
+        List<List<String>> groups = new ArrayList<>();
+        for (String unit : units) {
+            if (!groups.isEmpty() && CaptureContext.isContinuation(unit, today, u -> mentionsPerson(u, roster))) {
+                groups.get(groups.size() - 1).add(unit);
+            } else {
+                groups.add(new ArrayList<>(List.of(unit)));
             }
-            out.add(classify(sentence, today, roster, request, out.isEmpty() ? null : out.get(out.size() - 1)));
+        }
+        List<Contracts.ProposedRecord> out = new ArrayList<>();
+        for (List<String> group : groups) {
+            List<String> rest = group.subList(1, group.size());
+            CaptureContext.Extras extras = CaptureContext.extras(rest, today);
+            Contracts.ProposedRecord previous = out.isEmpty() ? null : out.get(out.size() - 1);
+            Contracts.ProposedRecord record = classify(group.get(0), today, roster, request, previous, extras);
+            if (extras.schedules() && !schedulable(record.type())) {
+                // Only a task takes a deadline or reminder from the next sentences; otherwise read them on their own.
+                out.add(classify(group.get(0), today, roster, request, previous, CaptureContext.Extras.NONE));
+                for (String sentence : rest) {
+                    if (Lexicon.MODIFIER_ONLY.matcher(Text.fold(sentence).strip()).matches()) {
+                        out.set(out.size() - 1, withPriority(out.get(out.size() - 1), priorityOf(Text.fold(sentence))));
+                    } else {
+                        out.add(classify(sentence, today, roster, request, out.get(out.size() - 1), CaptureContext.Extras.NONE));
+                    }
+                }
+            } else {
+                out.add(record);
+            }
             if (out.size() >= 25) {
-                break;
+                return out.subList(0, 25);
             }
         }
         return out;
     }
 
-    static Contracts.ProposedRecord classify(String sentence, LocalDate today, Set<String> roster,
-                                             Contracts.CaptureRequest request) {
-        return classify(sentence, today, roster, request, null);
+    private static boolean schedulable(String type) {
+        return "FOLLOW_UP".equals(type) || "RESCHEDULE_FOLLOW_UP".equals(type);
+    }
+
+    /** True when the sentence names a team member, an ambiguous person or an unknown capitalised name. */
+    static boolean mentionsPerson(String sentence, Set<String> roster) {
+        Matcher am = ALIAS.matcher(sentence);
+        while (am.find()) {
+            if (roster.contains(am.group())) {
+                return true;
+            }
+        }
+        if (AMBIGUOUS.matcher(sentence).find()) {
+            return true;
+        }
+        Matcher nm = NAME_WITH_SUFFIX.matcher(sentence);
+        while (nm.find()) {
+            if (!NOT_NAMES.contains(nm.group(1))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static Contracts.ProposedRecord classify(String sentence, LocalDate today, Set<String> roster,
-                                             Contracts.CaptureRequest request, Contracts.ProposedRecord previous) {
+                                             Contracts.CaptureRequest request) {
+        return classify(sentence, today, roster, request, null, CaptureContext.Extras.NONE);
+    }
+
+    /**
+     * @param extras what the following continuation sentences add: a deadline or reminder (used when this
+     *               sentence has none) and a priority (the higher one wins)
+     */
+    static Contracts.ProposedRecord classify(String sentence, LocalDate today, Set<String> roster,
+                                             Contracts.CaptureRequest request, Contracts.ProposedRecord previous,
+                                             CaptureContext.Extras extras) {
         List<String> clarifications = new ArrayList<>();
         String alias = null;
         Matcher am = ALIAS.matcher(sentence);
@@ -78,15 +132,19 @@ public final class DeterministicCaptureExtractor {
             }
         }
         // An explicit reminder request is its own clause; it must not be read as the due date or the title.
-        ReminderParser.Reminder reminder = ReminderParser.parse(sentence, today);
-        String body = reminder == null ? sentence : blank(sentence, reminder.start(), reminder.end());
+        ReminderParser.Reminder ownReminder = ReminderParser.parse(sentence, today);
+        String body = ownReminder == null ? sentence : blank(sentence, ownReminder.start(), ownReminder.end());
         String f = Text.fold(body);
-        RelativeDateParser.Result date = RelativeDateParser.parse(body, today);
+        RelativeDateParser.Result ownDate = RelativeDateParser.parse(body, today);
+        // Positions (for the title) come from this sentence only; values may come from a continuation sentence.
+        RelativeDateParser.Result date = ownDate != null ? ownDate : extras.due();
+        ReminderParser.Reminder reminder = ownReminder != null ? ownReminder : extras.reminder();
         boolean forwardDate = date != null && (date.ambiguous() || date.date().isAfter(today));
-        String withoutDate = date == null || date.start() < 0 ? body : blank(body, date.start(), date.end());
+        String withoutDate = ownDate == null || ownDate.start() < 0 ? body : blank(body, ownDate.start(), ownDate.end());
 
-        // A deadline is a future date, or any date introduced by "kadar" ("bugüne kadar").
-        boolean deadline = forwardDate || (date != null && Text.hasAny(f, List.of("kadar", "until", "by ")));
+        // A deadline is a future date, or any date introduced by "kadar" ("bugüne kadar"), or a date given in a
+        // follow-on sentence ("Son gün cuma.").
+        boolean deadline = forwardDate || (date != null && (ownDate == null || Text.hasAny(f, List.of("kadar", "until", "by "))));
         IntentClassifier.Result intent = IntentClassifier.classify(Text.fold(sentence), deadline, reminder != null);
         boolean person = alias != null || ambiguousPerson || mention != null;
 
@@ -156,6 +214,9 @@ public final class DeterministicCaptureExtractor {
             competencyKeys = competencies(f, request.competenciesOrEmpty());
         }
         String priority = priorityOf(f);
+        if (rank(extras.priority()) > rank(priority)) {
+            priority = extras.priority();
+        }
         String project = null;
         Matcher pm = TICKET.matcher(sentence);
         if (pm.find() && !pm.group(1).startsWith("EMPLOYEE")) {
@@ -194,11 +255,11 @@ public final class DeterministicCaptureExtractor {
             }
         } else if ("FOLLOW_UP".equals(type)) {
             List<int[]> ranges = new ArrayList<>();
-            if (reminder != null) {
-                ranges.add(new int[] {reminder.start(), reminder.end()});
+            if (ownReminder != null) {
+                ranges.add(new int[] {ownReminder.start(), ownReminder.end()});
             }
-            if (date != null && date.start() >= 0) {
-                ranges.add(new int[] {date.start(), date.end()});
+            if (ownDate != null && ownDate.start() >= 0) {
+                ranges.add(new int[] {ownDate.start(), ownDate.end()});
             }
             if (mentionRange != null) {
                 ranges.add(mentionRange);
@@ -239,7 +300,8 @@ public final class DeterministicCaptureExtractor {
                 reminderTime = reminder.time().toString();
             }
         }
-        return new Contracts.ProposedRecord(type, sentence, title, description, alias, mention, sentiment,
+        String source = extras.isEmpty() ? sentence : sentence + " " + String.join(" ", extras.texts());
+        return new Contracts.ProposedRecord(type, source, title, description, alias, mention, sentiment,
                 competencyKeys, due, dueText, dateAmbiguous, priority, project, impact, agendaKey, horizon,
                 Math.round(confidence * 100) / 100.0, List.copyOf(clarifications), reminderDate, reminderTime,
                 reminderText, targetKey, candidates);
@@ -263,7 +325,7 @@ public final class DeterministicCaptureExtractor {
         return s.substring(0, start) + " ".repeat(end - start) + s.substring(end);
     }
 
-    private static String priorityOf(String folded) {
+    static String priorityOf(String folded) {
         return Text.hasAny(folded, Lexicon.CRITICAL_PRIORITY) ? "CRITICAL"
                 : Text.hasAny(folded, Lexicon.HIGH_PRIORITY) ? "HIGH" : "NORMAL";
     }
@@ -277,7 +339,7 @@ public final class DeterministicCaptureExtractor {
                 r.targetFollowUpKey(), r.candidateFollowUpKeys());
     }
 
-    private static int rank(String priority) {
+    static int rank(String priority) {
         return "CRITICAL".equals(priority) ? 2 : "HIGH".equals(priority) ? 1 : 0;
     }
 

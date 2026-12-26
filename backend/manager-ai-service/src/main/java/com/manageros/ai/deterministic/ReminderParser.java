@@ -51,6 +51,15 @@ public final class ReminderParser {
             + "|(?:" + NUMBER_WORD.replace("\\s*", "") + ")(?:'?(?:da|de|ta|te))?|bucuk\\p{L}*|hatirlat\\p{L}*|remind\\p{L}*|me|us|on|at|in|the"
             + "|morning|evening|afternoon|tonight|tomorrow|today|am|pm|monday|tuesday|wednesday|thursday|friday|saturday|sunday)");
 
+    /**
+     * A word that names a day by itself. Walking backwards, a reminder clause takes at most one of them: in
+     * unpunctuated dictation ("son gün cuma perşembe hatırlat") the earlier day belongs to the task, not to the
+     * reminder.
+     */
+    private static final Pattern DAY_WORD = Pattern.compile("(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar"
+            + "|yarin|bugun|obur|ertesi|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik"
+            + "|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today)'?\\p{L}*");
+
     private ReminderParser() {
     }
 
@@ -61,8 +70,9 @@ public final class ReminderParser {
         if (!trigger.find()) {
             return null;
         }
-        int start = expand(folded, trigger.start(), -1);
-        int end = expand(folded, trigger.end(), 1);
+        int end = expand(folded, trigger.end(), 1, false);
+        boolean dayAfterTrigger = hasDayWord(folded.substring(trigger.end(), end));
+        int start = expand(folded, trigger.start(), -1, dayAfterTrigger);
         String clause = folded.substring(start, end);
         RelativeDateParser.Result date = RelativeDateParser.parse(clause, today);
         LocalTime time = time(clause);
@@ -70,10 +80,23 @@ public final class ReminderParser {
         return new Reminder(resolved, time, text.substring(start, end).strip(), resolved == null, time == null, start, end);
     }
 
-    /** Walks word by word from {@code from} in {@code direction} while the words belong to a reminder clause. */
-    private static int expand(String s, int from, int direction) {
+    private static boolean hasDayWord(String part) {
+        for (String w : part.split("[^\\p{L}\\d']+")) {
+            if (!w.isEmpty() && DAY_WORD.matcher(w).matches()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Walks word by word from {@code from} in {@code direction} while the words belong to a reminder clause.
+     * Walking backwards, a second day word ends the clause (see {@link #DAY_WORD}).
+     */
+    private static int expand(String s, int from, int direction, boolean daySeen) {
         int boundary = from;
         int i = from;
+        boolean seen = daySeen;
         while (true) {
             if (direction < 0) {
                 int j = i;
@@ -87,8 +110,15 @@ public final class ReminderParser {
                 while (k > 0 && isWordChar(s.charAt(k - 1))) {
                     k--;
                 }
-                if (!CLAUSE_WORD.matcher(s.substring(k, j)).matches()) {
+                String word = s.substring(k, j);
+                if (!CLAUSE_WORD.matcher(word).matches()) {
                     return boundary;
+                }
+                if (DAY_WORD.matcher(word).matches()) {
+                    if (seen) {
+                        return boundary;
+                    }
+                    seen = true;
                 }
                 boundary = k;
                 i = k;

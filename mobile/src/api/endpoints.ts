@@ -65,7 +65,7 @@ export const observationApi = {
 };
 
 export const followUpApi = {
-  search: (q: { view?: FollowUpView; teamMemberId?: UUID; page?: number; size?: number }) =>
+  search: (q: { view?: FollowUpView; teamMemberId?: UUID; status?: FollowUpStatus; page?: number; size?: number }) =>
     r<PageResponse<FollowUp>>('/api/v1/follow-ups', { query: q }),
   counts: () => r<FollowUpCounts>('/api/v1/follow-ups/counts'),
   open: () => r<FollowUp[]>('/api/v1/follow-ups/open'),
@@ -155,8 +155,9 @@ export const aiApi = {
 };
 
 export const captureApi = {
-  analyze: (text: string, language: string) =>
-    r<CaptureDraft>('/api/v1/smart-capture/analyze', { method: 'POST', body: { text, language } }),
+  /** With `teamMemberId` (task from a member's page) proposals that name nobody are assigned to that member. */
+  analyze: (text: string, language: string, teamMemberId?: UUID) =>
+    r<CaptureDraft>('/api/v1/smart-capture/analyze', { method: 'POST', body: teamMemberId ? { text, language, teamMemberId } : { text, language } }),
   get: (id: UUID) => r<CaptureDraft>(`/api/v1/smart-capture/drafts/${id}`),
   confirm: (id: UUID, records: ConfirmRecord[], idempotencyKey: string) =>
     r<ConfirmResponse>(`/api/v1/smart-capture/drafts/${id}/confirm`, { method: 'POST', body: { records }, idempotencyKey }),

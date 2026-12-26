@@ -33,9 +33,20 @@ public final class TaskTitle {
 
     /** A trailing clause that only states urgency (", konu çok acil ve kritik"); the priority carries it. */
     private static final Pattern PRIORITY_CLAUSE = Pattern.compile(
-            "[,;]\\s*(?:(?:bu\\s+)?(?:konu|iş|is|durum|mesele)\\s+)?(?:[çc]ok\\s+)?(?:acil|kritik|[öo]nemli)"
+            "(?:[,;]\\s*(?:(?:bu\\s+)?(?:konu|iş|is|durum|mesele)\\s+)?|\\s(?:bu\\s+)?(?:konu|iş|is|durum|mesele)\\s+)"
+                    + "(?:[çc]ok\\s+)?(?:acil|kritik|[öo]nemli)"
                     + "(?:\\s*(?:ve|,)\\s*(?:[çc]ok\\s+)?(?:acil|kritik|[öo]nemli))*(?:\\s+bir\\s+(?:konu|iş|is))?\\s*[.!]*\\s*$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /** "son gün olarak", "son tarih", "teslim tarihi": they introduce the due date, which is removed separately. */
+    private static final Pattern DEADLINE_PHRASE = Pattern.compile(
+            "\\b(?:son\\s+(?:g[üu]n\\p{L}*|tarih\\p{L}*)|teslim\\s+tarih\\p{L}*)(?:\\s+olarak)?\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /** Words that say a task was handed over ("görev verdim", "atadım"). */
+    private static final Set<String> HANDOVER = Set.of("gorev", "gorevi", "gorevini", "ata", "atadim", "atadik",
+            "verdim", "verdik", "gorevlendirdim", "olustur", "olusturdum");
+    /** Nominal forms of "etmek" in light verbs ("teslim etsin", "kontrol etmesi"). */
+    private static final Set<String> ET_FORMS = Set.of("etsin", "etsinler", "etmesi", "etmesini", "etmeli", "etmeliler",
+            "etmeleri", "etmelerini");
     /** "benim için", "bizim için": who benefits, not part of the task. */
     private static final Pattern FOR_ME = Pattern.compile("\\b(?:benim|bizim)\\s+i[çc]in\\b",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -50,6 +61,8 @@ public final class TaskTitle {
     public static String from(String text, List<int[]> ranges) {
         String cleaned = remove(text, ranges);
         cleaned = PRIORITY_CLAUSE.matcher(cleaned).replaceFirst("");
+        cleaned = DEADLINE_PHRASE.matcher(cleaned).replaceAll(" ");
+        cleaned = dropTrailingDeadlineClauses(cleaned);
         cleaned = FOR_ME.matcher(cleaned).replaceAll(" ");
         cleaned = PERSON.matcher(cleaned).replaceAll(" ");
         cleaned = cleaned.replaceAll("[\"“”.,;:!?()]+", " ").replaceAll("\\s+", " ").strip();
@@ -62,6 +75,12 @@ public final class TaskTitle {
         String title = imperative(words);
         if (title == null) {
             title = topic(words);
+            boolean handedOver = words.stream().anyMatch(w -> HANDOVER.contains(Text.fold(w)));
+            if (!title.isBlank() && handedOver) {
+                // "ithalat işlemleriyle ilgili bir görev verdim" → "İthalat işlemlerini tamamla": a task was handed
+                // over and only its subject was named, so the title says to complete that subject.
+                title = withObjectCase(title) + " tamamla";
+            }
         }
         return Text.capitalize(title.strip());
     }
@@ -74,12 +93,25 @@ public final class TaskTitle {
         if (i <= 0) {
             return null;
         }
+        boolean taskNoun = words.subList(i + 1, words.size()).stream()
+                .anyMatch(w -> Set.of("gorev", "gorevi", "gorevini", "isi").contains(Text.fold(w)));
         String verb = words.get(i);
+        String foldedVerb = Text.fold(verb);
         String stem = stem(verb);
+        if (stem == null && taskNoun && foldedVerb.length() >= 5 && (foldedVerb.endsWith("ma") || foldedVerb.endsWith("me"))) {
+            // "bitirme görevi", "hazırlama görevi" → "bitir", "hazırla"
+            stem = verb.substring(0, verb.length() - 2);
+        }
+        int objectEnd = i;
+        if (ET_FORMS.contains(foldedVerb) && i >= 2) {
+            // Light verb: "raporu teslim etsin" → "Raporu teslim et".
+            stem = words.get(i - 1) + " et";
+            objectEnd = i - 1;
+        }
         if (stem == null) {
             return null;
         }
-        List<String> object = new ArrayList<>(words.subList(0, i));
+        List<String> object = new ArrayList<>(words.subList(0, objectEnd));
         while (!object.isEmpty() && FILLER.contains(Text.fold(object.get(object.size() - 1)))) {
             object.remove(object.size() - 1);
         }
@@ -140,6 +172,35 @@ public final class TaskTitle {
             return word.substring(0, word.length() - 3);
         }
         return null;
+    }
+
+    /**
+     * "... hazırlama görevi verdim, (cuma) günü bitirsin" → "... hazırlama görevi verdim": a trailing clause that
+     * only restates the deadline must not supply the title's verb.
+     */
+    private static String dropTrailingDeadlineClauses(String text) {
+        String out = text;
+        while (true) {
+            int comma = Math.max(out.lastIndexOf(','), out.lastIndexOf(';'));
+            if (comma <= 0) {
+                return out;
+            }
+            String tail = out.substring(comma + 1);
+            String head = out.substring(0, comma);
+            if (head.isBlank() || !(tail.isBlank() || CaptureContext.onlyRefersBack(Text.fold(tail)))) {
+                return out;
+            }
+            out = head;
+        }
+    }
+
+    /** Puts the last word of a topic in the accusative unless it already is ("raporunu", "analizini"). */
+    private static String withObjectCase(String topic) {
+        int space = topic.lastIndexOf(' ');
+        String last = topic.substring(space + 1);
+        String f = Text.fold(last);
+        boolean accusative = f.length() >= 4 && f.matches(".*[ny][iu]$");
+        return accusative ? topic : topic.substring(0, space + 1) + accusative(last);
     }
 
     /** "ithalat işlemleriyle ilgili" → "ithalat işlemlerini". */

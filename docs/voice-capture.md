@@ -29,18 +29,24 @@ every result is labelled as simulated.
 - **Preview:** each detected record is shown as a compact card, for example:
 
   ```
-  Yeni takip kaydı
+  Yeni görev
   Görev:       İthalat işlemlerini tamamla
-  Ekip üyesi:  Ahmet Yılmaz
-  Son tarih:   18 Aralık 2026, Cuma
+  Sorumlu:     Ahmet Yılmaz
+  Son tarih:   1 Ocak 2027, Cuma
+  Hatırlatma:  31 Aralık 2026, Perşembe 09:00 · varsayılan saat
+  Öncelik:     Kritik
+  [Onayla ve kaydet] [Düzenle]
   ```
 
-  The record type is shown as two chips (**Takip** / **Gözlem**), so you can correct it before saving; the
-  title and person stay. A follow-up also shows its priority. A reminder line appears only when you asked for
-  one. Only what was said is filled in.
+  (This example is for a command given on Saturday 26 December 2026.) The card shows only what will be
+  saved: no type buttons, no empty fields, no "normal" priority, no date or member pickers. A reminder line
+  appears only when you asked for one. When you named the reminder day but not the time, your **default
+  reminder time** is used and the card says "varsayılan saat". Change it in **Ayarlar → Bildirimler →
+  Varsayılan hatırlatma saati** (09:00 at first).
 - **Actions:**
   - **Onayla ve kaydet** saves everything shown with one tap.
-  - **Düzenle** opens the full fields.
+  - **Düzenle** opens the full fields: type (Takip / Gözlem / ...), title, description, member, priority,
+    due date and reminder time.
   - **İptal** throws the draft away.
 - **Questions:** a card asks a short question when something is unclear: which person, which date, which
   existing task, whether it is a follow-up or an observation, or the time of a reminder. Saving stays
@@ -50,6 +56,13 @@ every result is labelled as simulated.
   - **Task or observation unclear** ("Ahmet raporlarla ilgilenmeli."): the suggested type is shown; tap
     **Takip** or **Gözlem**.
 - **Manual entry:** **Formla takip ekle** opens the normal follow-up form.
+- **From a member's page:** **Ekip → (kişi) → Görev ata** opens the same capture screen with that person
+  preselected ("Görev: Ahmet Yılmaz"). Say or type only the task, for example "İthalat raporunu cumaya kadar
+  hazırlasın, perşembe hatırlat". After saving you return to the member's page. **Formla görev ekle** opens
+  the form with the person filled in.
+- **Member tasks:** the member's page shows the counts of open, overdue and completed tasks, the open tasks
+  with their due dates (critical ones are marked), and the completed tasks behind **Tamamlananları göster**.
+  Tap a task to complete, reschedule or edit it.
 
 ### What it understands
 
@@ -68,14 +81,22 @@ every result is labelled as simulated.
 | "Ahmet'in ithalat işlemleri görevini pazartesiye ötele." | Moves that follow-up to Monday and keeps its reminder |
 | "SWIFT projesini zamanında tamamladık, bunu başarılarımıza ekle." | Achievement |
 | "Ödeme servisinde tekrarlayan kesinti yaşanıyor. Bu konuyu haftalık direktör toplantımın kritik konularına ekle." | Agenda item about the outage. Without a previous sentence, a question asks which topic. |
-| Several sentences | Several cards, saved with one confirmation |
+| "Ahmet'e ithalat işlemleriyle ilgili bir görev verdim. Son gün olarak cumayı verdim. Perşembe günü bana hatırlat. Konu çok kritik." | **One** critical task for Ahmet, "İthalat işlemlerini tamamla", due Friday, reminder Thursday at the default time |
+| "Ahmet'e ithalat raporunu hazırlama görevi verdim. Son gün cuma." | One task, due Friday |
+| "Mehmet pazartesiye kadar test raporunu hazırlasın. Pazar günü bana hatırlat." | One task due Monday, reminder Sunday |
+| "Ahmet'e ithalat raporunu, Ayşe'ye SWIFT analizini atadım." | Two independent tasks |
+| Several independent sentences | Several cards, saved with one confirmation |
 
 **Dates** are resolved in the manager's time zone (default `Europe/Istanbul`):
-- Supported: bugün, yarın, öbür gün, cuma, cumaya kadar, gelecek/önümüzdeki pazartesi, haftaya (+7 days),
-  ay sonuna kadar, 20 Aralık, and "perşembe sabahı saat dokuzda".
+- Supported: bugün, yarın, yarına kadar, öbür gün, cuma, cumaya kadar, "cuma'yı son gün olarak verdim",
+  "son gün cuma", "cuma günü bitirsin", "pazartesi teslim etsin", gelecek/önümüzdeki çarşamba, haftaya
+  (+7 days), üç gün içerisinde, iki hafta sonra, ay sonuna kadar, 15 Ocak'a kadar, 20 Aralık, and "perşembe
+  sabahı saat dokuzda". Year and month boundaries roll over (on 26 December, "cuma" is 1 January).
+- Deadline and reminder are never mixed up, also in dictation without punctuation.
 - A bare weekday means its nearest occurrence, including today. On a Friday, "cuma" means today.
 - Vague phrases such as "gelecek hafta" or "yakında" produce a date question instead of a guess.
-- A reminder time is never invented. "Perşembe sabahı hatırlat" without an hour asks for the time.
+- A reminder day without an hour uses your default reminder time and the card says so. If that time has
+  already passed on that day, you are asked for a time instead.
 - A reminder in the past is flagged.
 
 **People** are matched only within your own active team:
@@ -139,9 +160,9 @@ user (`GET /api/v1/ai-usage`). The per-user daily limit (`MANAGEROS_AI_DAILY_LIM
 2. On **Yakala**, type or dictate: *Ahmet'e ithalat işlemleriyle ilgili cumaya kadar bitirmesi gereken bir
    görev verdim.*
 3. Tap **Analiz et**. The card shows:
-   - Yeni takip kaydı
+   - Yeni görev
    - Görev: İthalat işlemlerini tamamla
-   - Ekip üyesi: Ahmet Yılmaz
+   - Sorumlu: Ahmet Yılmaz
    - Son tarih: the coming Friday (today, if today is Friday)
 4. Tap **Onayla ve kaydet**. Open **Bugün**: the counts are refreshed. Open **Takipler**: the new task is
    listed.

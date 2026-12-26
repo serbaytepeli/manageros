@@ -56,6 +56,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -159,6 +160,12 @@ public class CaptureService {
         LocalDate today = time.today(zone);
 
         List<TeamMember> active = team.active(ownerId);
+        // "Görev ata" on a member's page: the member must be an active member of this manager's team.
+        TeamMember assignee = null;
+        if (request.teamMemberId() != null) {
+            assignee = active.stream().filter(m -> m.getId().equals(request.teamMemberId())).findFirst()
+                    .orElseThrow(() -> NotFoundException.of("team-member"));
+        }
         Pseudonymizer pseudo = new Pseudonymizer(active);
         List<AiContracts.RosterEntry> roster = active.stream()
                 .map(m -> new AiContracts.RosterEntry(pseudo.aliasOf(m.getId()), m.getRole().name(), m.getSeniority().name()))
@@ -218,9 +225,10 @@ public class CaptureService {
                 .orElse(categoryKeys.values().stream().findFirst().orElse(null));
         for (AiContracts.ProposedRecord r : response.records()) {
             Proposal p = toProposal("p" + (++index), r, pseudo, memberById, competencyKeys, categoryKeys,
-                    defaultCategory, today, followUpKeys, zone);
+                    defaultCategory, today, followUpKeys, zone, prefs.getDefaultReminderTime());
             if (p != null) {
-                proposals.add(p);
+                proposals.add(assignee == null ? p : forMember(p, new CaptureDtos.TeamMemberRef(assignee.getId(),
+                        assignee.preferredName())));
             }
         }
         CaptureDraft draft = new CaptureDraft(ownerId, text, language, time.now(), time.now().plus(Duration.ofDays(7)));
@@ -237,7 +245,7 @@ public class CaptureService {
     Proposal toProposal(String id, AiContracts.ProposedRecord r, Pseudonymizer pseudo, Map<UUID, TeamMember> members,
                         Map<String, Competency> competencyKeys, Map<String, AgendaCategory> categoryKeys,
                         AgendaCategory defaultCategory, LocalDate today, Map<String, FollowUpResponse> followUpKeys,
-                        ZoneId zone) {
+                        ZoneId zone, LocalTime defaultReminderTime) {
         RecordType type;
         try {
             type = RecordType.valueOf(String.valueOf(r.type()).toUpperCase(Locale.ROOT));
@@ -323,10 +331,21 @@ public class CaptureService {
                 clarifications.add("AMBIGUOUS_REMINDER");
             }
         }
-        // Asked for a reminder but gave no time: keep the day so the manager only adds a time (or drops it).
-        LocalDate reminderDate = reminderAt == null && r.reminderDate() != null && r.reminderTime() == null
+        // Asked for a reminder on a day but gave no time: use the manager's default reminder time (Settings,
+        // 09:00 unless changed). The proposal says so (REMINDER_DEFAULT_TIME) and the app shows the time before
+        // saving. If that time has already passed, keep the day and ask for a time instead.
+        boolean timeMissing = r.reminderDate() != null && r.reminderTime() == null
                 && clarifications.contains("REMINDER_TIME_REQUIRED")
-                && (type == RecordType.FOLLOW_UP || type == RecordType.RESCHEDULE_FOLLOW_UP) ? r.reminderDate() : null;
+                && (type == RecordType.FOLLOW_UP || type == RecordType.RESCHEDULE_FOLLOW_UP);
+        if (timeMissing && reminderAt == null && defaultReminderTime != null) {
+            Instant atDefault = r.reminderDate().atTime(defaultReminderTime).atZone(zone).toInstant();
+            if (atDefault.isAfter(time.now())) {
+                reminderAt = atDefault;
+                clarifications.remove("REMINDER_TIME_REQUIRED");
+                clarifications.add("REMINDER_DEFAULT_TIME");
+            }
+        }
+        LocalDate reminderDate = timeMissing && reminderAt == null ? r.reminderDate() : null;
         String sentiment = r.sentiment() != null && SENTIMENTS.contains(r.sentiment()) ? r.sentiment()
                 : type == RecordType.OBSERVATION ? "NEUTRAL" : null;
         String priority = r.priority() != null && PRIORITIES.contains(r.priority()) ? r.priority() : "NORMAL";
@@ -353,9 +372,47 @@ public class CaptureService {
         return new Proposal(id, type, title, pseudo.reidentify(r.description()), pseudo.reidentify(r.sourceText()),
                 memberId, member == null ? null : member.preferredName(), candidates, unresolved, sentiment,
                 competencyIds, dueDate, r.dueDateText(), priority, truncate(r.projectReference(), 200), impact,
-                category == null ? null : category.getId(), horizon, confidence, !clarifications.isEmpty(),
+                category == null ? null : category.getId(), horizon, confidence, CaptureDtos.asksSomething(clarifications),
                 List.copyOf(clarifications), reminderAt, truncate(pseudo.reidentify(r.reminderText()), 200), target,
                 followUpCandidates, reminderDate);
+    }
+
+    private static final Set<RecordType> PERSONAL = EnumSet.of(RecordType.FOLLOW_UP, RecordType.OBSERVATION,
+            RecordType.MEETING_NOTE);
+
+    /**
+     * Applies the "task for this member" context: a record that names nobody belongs to the member, and a note
+     * that was unclear between task and observation is a task. A record that names someone else keeps that
+     * person, and an unknown or ambiguous name still asks.
+     */
+    static Proposal forMember(Proposal p, CaptureDtos.TeamMemberRef member) {
+        boolean namesNobody = p.teamMemberId() == null && p.candidateMembers().isEmpty() && p.unresolvedMention() == null;
+        boolean unclear = p.clarifications().contains("INTENT_UNCLEAR");
+        if (!PERSONAL.contains(p.type()) || !(namesNobody || unclear)) {
+            return p;
+        }
+        if (!namesNobody) {
+            // Named someone (possibly this member) but the intent was unclear: only the type is decided.
+            List<String> rest = new ArrayList<>(p.clarifications());
+            rest.remove("INTENT_UNCLEAR");
+            boolean toTask = p.type() == RecordType.OBSERVATION || p.type() == RecordType.FOLLOW_UP;
+            if (p.teamMemberId() == null || !toTask) {
+                return p;
+            }
+            return p.withAssignee(new CaptureDtos.TeamMemberRef(p.teamMemberId(), p.teamMemberName()),
+                    RecordType.FOLLOW_UP, Math.max(p.confidence(), 0.75), rest);
+        }
+        List<String> rest = new ArrayList<>(p.clarifications());
+        rest.remove("EMPLOYEE_REQUIRED");
+        RecordType type = p.type();
+        double confidence = p.confidence();
+        if (unclear || type == RecordType.FOLLOW_UP) {
+            rest.remove("INTENT_UNCLEAR");
+            type = RecordType.FOLLOW_UP;
+            // The manager chose "assign a task" for this person, so a task is what was meant.
+            confidence = Math.max(confidence, 0.75);
+        }
+        return p.withAssignee(member, type, confidence, rest);
     }
 
     private static FollowUpCandidate candidate(FollowUpResponse f) {

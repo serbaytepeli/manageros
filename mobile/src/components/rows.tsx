@@ -28,7 +28,7 @@ export function useDueLabel() {
   };
 }
 
-export function FollowUpRow({ item, today }: { item: FollowUp; today?: ISODate }) {
+export function FollowUpRow({ item, today, showMember = true }: { item: FollowUp; today?: ISODate; showMember?: boolean }) {
   const { t } = useTranslation();
   const dueLabel = useDueLabel();
   const overdue = today ? dueStatus(item, today).kind === 'overdue' : item.overdue;
@@ -43,7 +43,7 @@ export function FollowUpRow({ item, today }: { item: FollowUp; today?: ISODate }
       </Wrap>
       <Row>
         <Body muted style={overdue && today ? { fontWeight: '600' } : undefined} testID={`due-${item.id}`}>{dueLabel(item, today)}</Body>
-        {item.teamMemberName ? <Body muted>· {item.teamMemberName}</Body> : null}
+        {showMember && item.teamMemberName ? <Body muted>· {item.teamMemberName}</Body> : null}
       </Row>
     </Card>
   );

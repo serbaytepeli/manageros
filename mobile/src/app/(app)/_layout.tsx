@@ -47,6 +47,7 @@ export default function AppLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="member/[id]" options={{ title: t('team.title') }} />
       <Stack.Screen name="member/edit" options={{ title: t('team.edit'), presentation: 'modal' }} />
+      <Stack.Screen name="member/assign" options={{ title: t('team.assignTask') }} />
       <Stack.Screen name="observations/index" options={{ title: t('observations.title') }} />
       <Stack.Screen name="observations/edit" options={{ title: t('observations.add'), presentation: 'modal' }} />
       <Stack.Screen name="follow-up/[id]" options={{ title: t('followUps.title') }} />

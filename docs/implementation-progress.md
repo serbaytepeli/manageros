@@ -200,3 +200,49 @@ Remaining work:
   in dark mode.
 - The local rule engine covers the documented phrasings. Unusual wording can still produce `INTENT_UNCLEAR`;
   in that case the manager chooses, and nothing is saved silently.
+
+## Milestone 7 — Voice-first manager assistant
+
+Results from runs in the development container on 26 December 2026.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Multi-sentence command ("… görev verdim. Son gün olarak cumayı verdim. Perşembe günü bana hatırlat. Konu çok kritik.") | Fixed: one critical task, due Friday, reminder Thursday. Follow-on sentences that only add a deadline, reminder or priority are merged into the previous task (`CaptureContext`); prompt `capture-extract@v4` has the same rule. | JUnit: `NaturalCaptureTest` (today = Saturday 26 December 2026: due 2027-01-01, reminder 2026-12-31) |
+| Due date vs reminder date in unpunctuated dictation | Fixed: the reminder clause stops at the second day word | JUnit: `NaturalCaptureTest` |
+| Natural date phrases, suffixes, year/month rollover, same-day deadlines | Covered (13 phrases in the same sentence, 6 as follow-on sentences) | JUnit: `NaturalCaptureTest` |
+| Several people in one sentence | One task per person; "A ve B" with one task is not split | JUnit: `NaturalCaptureTest` |
+| Task titles | Normalised to a short imperative ("İthalat işlemlerini tamamla", "İthalat raporunu tamamla") | JUnit: `NaturalCaptureTest`, `IntentClassificationTest` |
+| Reminder day without a time | Uses the manager's default reminder time (09:00, changeable in Settings) and the card says "varsayılan saat"; asks only when that time has passed | IT: `SmartCaptureIT` (3 tests); Jest: `CaptureScreen` |
+| Confirmation card | Simplified: no type buttons, empty fields or normal priority by default; type, fields and reminder time are in Düzenle; questions only for real ambiguity; heading "Yeni görev" | Jest: `CaptureScreen` (one-confirmation card) |
+| Competency UUIDs in the observation form | Fixed: built-in entries (code, no name) show TR/EN names; agenda categories too; no screen falls back to an id | Jest: `labels.test.ts`, `ObservationEditScreen.test.tsx` |
+| "Görev ata" on the member page | Implemented: Smart Capture with the member preselected (`AnalyzeRequest.teamMemberId`, applied in core); the form stays available | IT: `SmartCaptureIT` (assignment, foreign member 404); Jest: `CaptureScreen`, `MemberTasks` |
+| Member tasks section | Open / overdue / completed counts, open list with due dates and critical marks, completed folded; uses the existing follow-up search | Jest: `MemberTasks.test.tsx` |
+| Dashboard cards (PR #32) | Unchanged; tests still pass | Jest: `StatGrid.test.tsx`, `DashboardScreen.test.tsx` |
+| External AI and speech providers | **Unchanged.** Off by default; no keys were used. | — |
+| On a physical iPhone or Android device | **Not verified.** No device or simulator is available in the container. | Checklist in the pull request |
+
+| Check | Result |
+|---|---|
+| AI service unit tests | **236 passed, 0 failed** (`./gradlew cleanTest test`) |
+| Core unit tests | **16 passed, 0 failed** |
+| Core integration tests (Testcontainers PostgreSQL 16) | **29 passed, 0 failed** (`./gradlew integrationTest`) |
+| Mobile `tsc --noEmit` | Clean |
+| Mobile `expo lint` | No errors |
+| Mobile Jest | **18 suites, 165 tests passed** |
+| `docker compose config` | Valid |
+| gitleaks (staged changes) | **No leaks** |
+| `npm audit --omit=dev --audit-level=high` (the CI gate) | Passes; no dependency was changed |
+| Trivy | **Not run here:** the database download is blocked in this sandbox. CI runs it. |
+| End-to-end smoke test | **Not run for this milestone.** The API change is additive (`AnalyzeRequest.teamMemberId`). |
+
+API and data notes:
+- `AnalyzeRequest.teamMemberId` is a new optional field. `REMINDER_DEFAULT_TIME` is a new informational
+  clarification code that does not block saving.
+- No schema migration: `user_preferences.default_reminder_time` already existed; the app now lets the manager
+  change it.
+- The server label for OWNERSHIP is now "Sorumluluk Alma", matching the app.
+
+Remaining work:
+- Check the card, the member page and Settings on a physical iPhone with keyboard dictation, Larger Text and
+  dark mode.
+- The local rule engine covers the documented phrasings; other wording may still need Düzenle or a question.

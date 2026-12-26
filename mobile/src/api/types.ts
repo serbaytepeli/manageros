@@ -82,7 +82,8 @@ export interface TeamMemberRequest {
 export interface RoleHistory { role: Role; seniority: Seniority | null; customTitle: string | null; effectiveFrom: ISODate; recordedAt: Instant; }
 export interface TeamMemberDetail { member: TeamMember; roleHistory: RoleHistory[]; }
 
-export interface Competency { id: UUID; code: string | null; name: string; applicableRole: Role | null; archived: boolean; sortOrder: number; builtIn: boolean; version: number; }
+/** Built-in entries have a `code` and no `name`; show them with `competencyLabel`, never by id. */
+export interface Competency { id: UUID; code: string | null; name: string | null; applicableRole: Role | null; archived: boolean; sortOrder: number; builtIn: boolean; version: number; }
 
 export interface Observation {
   id: UUID; teamMemberId: UUID; teamMemberName: string; observedOn: ISODate; title: string | null; originalText: string;
@@ -121,7 +122,8 @@ export interface FollowUpHistory {
 export interface FollowUpDetail { followUp: FollowUp; history: FollowUpHistory[]; }
 export interface FollowUpCounts { today: number; overdue: number; upcoming: number; critical: number; waiting: number; open: number; }
 
-export interface AgendaCategory { id: UUID; code: string | null; name: string; sortOrder: number; enabled: boolean; builtIn: boolean; version: number; }
+/** Built-in categories have a `code` and no `name`; show them with `agendaCategoryLabel`, never by id. */
+export interface AgendaCategory { id: UUID; code: string | null; name: string | null; sortOrder: number; enabled: boolean; builtIn: boolean; version: number; }
 export interface AgendaItem {
   id: UUID; categoryId: UUID; title: string; description: string | null; priority: Priority | null; projectReference: string | null;
   status: ProjectStatus | null; relevantDate: ISODate; businessImpact: string | null; nextAction: string | null;

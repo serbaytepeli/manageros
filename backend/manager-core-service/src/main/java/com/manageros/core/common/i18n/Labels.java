@@ -10,7 +10,7 @@ public final class Labels {
 
     private static final Map<String, String> TR = Map.ofEntries(
             Map.entry("PROACTIVITY", "Proaktiflik"), Map.entry("COMMUNICATION", "İletişim"),
-            Map.entry("OWNERSHIP", "Sahiplenme"), Map.entry("ACCOUNTABILITY", "Hesap Verebilirlik"),
+            Map.entry("OWNERSHIP", "Sorumluluk Alma"), Map.entry("ACCOUNTABILITY", "Hesap Verebilirlik"),
             Map.entry("TEAMWORK", "Takım Çalışması"), Map.entry("PROBLEM_SOLVING", "Problem Çözme"),
             Map.entry("TIME_MANAGEMENT", "Zaman Yönetimi"), Map.entry("LEADERSHIP", "Liderlik"),
             Map.entry("LEARNING_AND_DEVELOPMENT", "Öğrenme ve Gelişim"), Map.entry("DELIVERY_QUALITY", "Teslimat Kalitesi"),

@@ -16,6 +16,8 @@ import { formatDate } from '../../../utils/date';
 
 const THEMES = ['SYSTEM', 'LIGHT', 'DARK'] as const;
 const LANGS = ['tr', 'en'] as const;
+/** Offered default reminder times; a time set elsewhere (e.g. via the API) is shown as an extra option. */
+const REMINDER_TIMES = ['08:00', '09:00', '10:00', '12:00', '14:00', '18:00'];
 
 export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
@@ -68,6 +70,7 @@ export default function SettingsScreen() {
   }
   const p = prefs.data;
   const status = ai.data;
+  const reminderTime = (p.defaultReminderTime ?? '09:00').slice(0, 5);
 
   return (
     <Screen>
@@ -85,6 +88,10 @@ export default function SettingsScreen() {
       <Card>
         <Toggle label={t('settings.briefing')} value={p.briefingEnabled} onChange={(v) => update.mutate({ briefingEnabled: v })} />
         <Toggle label={t('settings.weeklyReminder')} value={p.weeklyReminderEnabled} onChange={(v) => update.mutate({ weeklyReminderEnabled: v })} />
+        <Choice label={t('settings.defaultReminderTime')} testID="settings-default-reminder-time"
+          options={REMINDER_TIMES.includes(reminderTime) ? REMINDER_TIMES : [...REMINDER_TIMES, reminderTime].sort()} value={reminderTime}
+          onChange={(v) => v && v !== reminderTime && update.mutate({ defaultReminderTime: v })} labelFor={(x) => x} />
+        <Body muted>{t('settings.defaultReminderTimeHint')}</Body>
         <Body muted>{t('settings.notificationPrivacy')}</Body>
       </Card>
 

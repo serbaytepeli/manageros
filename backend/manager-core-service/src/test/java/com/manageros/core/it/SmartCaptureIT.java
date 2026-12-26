@@ -110,20 +110,107 @@ class SmartCaptureIT extends IntegrationTestBase {
         assertThat(p.path("needsClarification").asBoolean()).isFalse();
     }
 
+    private static String reminderWithoutTime(LocalDate day) {
+        return record("FOLLOW_UP", "EMPLOYEE_A", "Bu konuyu takip et", null,
+                "\"reminderDate\":\"" + day + "\",\"reminderTime\":null,\"reminderText\":\"yarın hatırlat\"")
+                .replace("\"clarifications\":[]", "\"clarifications\":[\"REMINDER_TIME_REQUIRED\"]");
+    }
+
+    private void setDefaultReminderTime(Session s, String time) throws Exception {
+        JsonNode prefs = call(get("/api/v1/preferences", s), 200);
+        Map<String, Object> body = mapper.convertValue(prefs, Map.class);
+        body.put("defaultReminderTime", time);
+        call(put("/api/v1/preferences", s, body), 200);
+    }
+
     @Test
-    void reminderWithoutTimeKeepsTheDayButNoInstant() throws Exception {
+    void reminderWithoutTimeUsesTheManagersDefaultReminderTime() throws Exception {
         Session s = register();
         createMember(s, "Ayşe", "Demir");
         LocalDate tomorrow = LocalDate.now(ISTANBUL).plusDays(1);
-        aiReturns(record("FOLLOW_UP", "EMPLOYEE_A", "Bu konuyu takip et", null,
-                "\"reminderDate\":\"" + tomorrow + "\",\"reminderTime\":null,\"reminderText\":\"yarın hatırlat\"")
-                .replace("\"clarifications\":[]", "\"clarifications\":[\"REMINDER_TIME_REQUIRED\"]"));
+        aiReturns(reminderWithoutTime(tomorrow));
         JsonNode p = analyze(s, "Ayşe'ye bu konuyu yarın hatırlat.").path("proposals").get(0);
-        // No time was said, so nothing is scheduled; the day is offered back so the manager only adds a time.
+        // 09:00 in the manager's time zone (the default), stated in the proposal so the app shows it before saving.
+        assertThat(Instant.parse(p.path("reminderAt").asString()))
+                .isEqualTo(LocalDateTime.of(tomorrow, java.time.LocalTime.of(9, 0)).atZone(ISTANBUL).toInstant());
+        assertThat(p.path("clarifications").toString()).contains("REMINDER_DEFAULT_TIME").doesNotContain("REMINDER_TIME_REQUIRED");
+        assertThat(p.path("needsClarification").asBoolean()).isFalse();
+        assertThat(p.path("reminderDate").isNull()).isTrue();
+    }
+
+    @Test
+    void theDefaultReminderTimeFollowsTheSetting() throws Exception {
+        Session s = register();
+        createMember(s, "Ayşe", "Demir");
+        setDefaultReminderTime(s, "18:30:00");
+        LocalDate tomorrow = LocalDate.now(ISTANBUL).plusDays(1);
+        aiReturns(reminderWithoutTime(tomorrow));
+        JsonNode p = analyze(s, "Ayşe'ye bu konuyu yarın hatırlat.").path("proposals").get(0);
+        assertThat(Instant.parse(p.path("reminderAt").asString()))
+                .isEqualTo(LocalDateTime.of(tomorrow, java.time.LocalTime.of(18, 30)).atZone(ISTANBUL).toInstant());
+    }
+
+    @Test
+    void whenTheDefaultTimeHasPassedTheTimeIsAskedForInsteadOfDropped() throws Exception {
+        Session s = register();
+        createMember(s, "Ayşe", "Demir");
+        setDefaultReminderTime(s, "00:00:00");
+        LocalDate today = LocalDate.now(ISTANBUL);
+        aiReturns(reminderWithoutTime(today));
+        JsonNode p = analyze(s, "Ayşe'ye bu konuyu bugün hatırlat.").path("proposals").get(0);
         assertThat(p.path("reminderAt").isNull()).isTrue();
-        assertThat(p.path("reminderDate").asString()).isEqualTo(tomorrow.toString());
+        assertThat(p.path("reminderDate").asString()).isEqualTo(today.toString());
         assertThat(p.path("clarifications").toString()).contains("REMINDER_TIME_REQUIRED");
         assertThat(p.path("needsClarification").asBoolean()).isTrue();
+    }
+
+    private JsonNode analyzeFor(Session s, UUID member, String text, int status) throws Exception {
+        return call(post("/api/v1/smart-capture/analyze", s, Map.of("text", text, "language", "tr",
+                "teamMemberId", member.toString())), status);
+    }
+
+    @Test
+    void aTaskFromAMembersPageIsAssignedToThatMember() throws Exception {
+        Session s = register();
+        UUID ahmet = createMember(s, "Ahmet", "Yılmaz");
+        UUID ayse = createMember(s, "Ayşe", "Demir");
+        LocalDate friday = LocalDate.now(ISTANBUL).plusDays(3);
+        aiReturns(
+                // Names nobody, low confidence: becomes Ahmet's task and is pre-selected.
+                record("FOLLOW_UP", null, "Raporu hazırla", friday, null).replace("\"confidence\":0.9", "\"confidence\":0.35"),
+                // Unclear between task and observation: read as a task for Ahmet.
+                record("OBSERVATION", null, "Raporlar", null, null)
+                        .replace("\"confidence\":0.9,\"clarifications\":[]", "\"confidence\":0.45,\"clarifications\":[\"INTENT_UNCLEAR\"]"),
+                // Names someone else: keeps that person.
+                record("FOLLOW_UP", "EMPLOYEE_B", "Analizi gönder", null, null));
+        JsonNode draft = analyzeFor(s, ahmet, "Raporu cumaya kadar hazırlasın. Raporlar. Ayşe analizi göndersin.", 201);
+        JsonNode first = draft.path("proposals").get(0);
+        assertThat(first.path("type").asString()).isEqualTo("FOLLOW_UP");
+        assertThat(first.path("teamMemberId").asString()).isEqualTo(ahmet.toString());
+        assertThat(first.path("teamMemberName").asString()).isEqualTo("Ahmet Yılmaz");
+        assertThat(first.path("confidence").asDouble()).isGreaterThanOrEqualTo(0.75);
+        assertThat(first.path("dueDate").asString()).isEqualTo(friday.toString());
+        JsonNode second = draft.path("proposals").get(1);
+        assertThat(second.path("type").asString()).isEqualTo("FOLLOW_UP");
+        assertThat(second.path("teamMemberId").asString()).isEqualTo(ahmet.toString());
+        assertThat(second.path("clarifications").toString()).doesNotContain("INTENT_UNCLEAR").doesNotContain("EMPLOYEE_REQUIRED");
+        assertThat(second.path("needsClarification").asBoolean()).isFalse();
+        JsonNode third = draft.path("proposals").get(2);
+        assertThat(third.path("teamMemberId").asString()).isEqualTo(ayse.toString());
+        // The AI only ever sees aliases, also in this mode.
+        assertThat(lastExtractRequest().path("text").asString()).doesNotContain("Ahmet").doesNotContain("Ayşe");
+    }
+
+    @Test
+    void aTaskCannotBeAssignedToAnotherManagersMember() throws Exception {
+        Session other = register();
+        UUID foreign = createMember(other, "Zeynep", "Arslan");
+        Session s = register();
+        createMember(s, "Ahmet", "Yılmaz");
+        aiReturns(record("FOLLOW_UP", null, "Raporu hazırla", null, null));
+        JsonNode problem = analyzeFor(s, foreign, "Raporu hazırlasın.", 404);
+        assertThat(problem.path("code").asString()).isEqualTo("team-member-not-found");
+        assertThat(jdbc.queryForObject("select count(*) from smart_capture_drafts where owner_id = ?", Integer.class, s.userId())).isZero();
     }
 
     @Test

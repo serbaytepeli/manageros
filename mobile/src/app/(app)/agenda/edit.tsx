@@ -15,6 +15,7 @@ import { Button, Choice, InlineError, Loading, Screen, Toggle } from '../../../c
 import { today } from '../../../utils/date';
 import { useIdempotencyKey } from '../../../utils/useIdempotencyKey';
 import { optionalDate, optionalText, requiredDate, requiredText } from '../../../utils/validation';
+import { agendaCategoryLabel } from '../../../i18n/labels';
 
 const STATUSES: ProjectStatus[] = ['NOT_STARTED', 'IN_PROGRESS', 'ON_TRACK', 'AT_RISK', 'DELAYED', 'COMPLETED'];
 const PRIORITIES: Priority[] = ['NORMAL', 'HIGH', 'CRITICAL'];
@@ -91,7 +92,7 @@ export default function AgendaEditScreen() {
     <Screen>
       <Controller control={control} name="categoryId" render={({ field }) => (
         <Choice label={t('agenda.category')} options={enabled.map((c) => c.id)} value={field.value} onChange={(v) => field.onChange(v ?? '')}
-          labelFor={(cid) => enabled.find((c) => c.id === cid)?.name ?? cid} />
+          labelFor={(cid) => agendaCategoryLabel(enabled.find((c) => c.id === cid), t)} />
       )} />
       <FormField control={control} name="title" label={t('agenda.titleField')} />
       <FormField control={control} name="description" label={t('agenda.description')} multiline />

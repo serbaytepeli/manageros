@@ -8,14 +8,26 @@ import { spacing } from '../theme';
 import { addDays, formatDateTime, formatLongDate, today } from '../utils/date';
 import {
   answerReminder, CORRECTABLE_TYPES, CREATABLE_TYPES, EditIssue, FOLLOW_UP_ACTIONS, MEMBER_REQUIRED, normalizeTime, ProposalEdit,
-  switchType,
+  reminderInstant, switchType,
 } from './buildRecords';
+import { agendaCategoryLabel } from '../i18n/labels';
 
 const SENTIMENTS: Sentiment[] = ['POSITIVE', 'NEUTRAL', 'NEGATIVE'];
 const PRIORITIES: Priority[] = ['NORMAL', 'HIGH', 'CRITICAL'];
 /** Clarifications that are only informative: the record can still be saved as shown. */
 const NOTICES = ['REMINDER_IN_PAST', 'DATE_IN_PAST', 'FOLLOW_UP_NOT_FOUND'];
 const REMINDER_TIMES = ['09:00', '12:00', '18:00'];
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** The device-local day ("YYYY-MM-DD") and time ("HH:mm") of an instant. */
+function localDay(instant: string): string {
+  const d = new Date(instant);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function localTime(instant: string): string {
+  const d = new Date(instant);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function Line({ label, value, testID }: { label: string; value: string; testID?: string }) {
   return (
@@ -27,12 +39,15 @@ function Line({ label, value, testID }: { label: string; value: string; testID?:
 }
 
 /**
- * Compact confirmation card for one proposal: what will be saved, plus short questions only when something is
- * genuinely unclear (who, which date, which existing task). The full form appears only in edit mode.
+ * Compact confirmation card for one proposal: only what will be saved, plus a short question when something is
+ * genuinely unclear (who, which date, which existing task, task or observation, the time of a reminder). Empty
+ * fields and defaults (no date, normal priority) are not shown; type buttons and full fields appear in edit mode.
  */
-export function ProposalPreview({ proposal: p, edit: e, issues, team, categories, editing, onChange }: {
+export function ProposalPreview({ proposal: p, edit: e, issues, team, categories, editing, onChange, showToggle = true }: {
   proposal: Proposal; edit: ProposalEdit; issues: EditIssue[]; team: TeamMember[]; categories: AgendaCategory[];
   editing: boolean; onChange: (patch: Partial<ProposalEdit>) => void;
+  /** Whether to offer "save / skip" for this card; not needed when it is the only, selected proposal. */
+  showToggle?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -51,23 +66,28 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
   const chooseType = (ty: typeof e.type) => onChange(switchType(e, p, ty));
   const typedTime = e.reminderTime.trim();
   const timeInvalid = typedTime.length >= 4 && normalizeTime(typedTime) === null;
+  // The reminder day was said but not the time: the manager's default time was used, and the card says so.
+  const defaultTime = p.clarifications.includes('REMINDER_DEFAULT_TIME') && !!e.reminderAt && e.reminderAt === p.reminderAt;
+  const reminderDay = e.reminderAt ? localDay(e.reminderAt) : null;
 
   return (
     <Card testID={`proposal-${p.proposalId}`}>
       <Row>
         <Body style={{ flex: 1, fontWeight: '700' }}>{t(`capture.heading.${e.type}`)}</Body>
-        <Chip
-          label={e.selected ? t('capture.willSave') : t('capture.skip')}
-          selected={e.selected}
-          onPress={() => onChange({ selected: !e.selected })}
-          testID={`proposal-toggle-${p.proposalId}`}
-        />
+        {showToggle || !e.selected ? (
+          <Chip
+            label={e.selected ? t('capture.willSave') : t('capture.skip')}
+            selected={e.selected}
+            onPress={() => onChange({ selected: !e.selected })}
+            testID={`proposal-toggle-${p.proposalId}`}
+          />
+        ) : null}
       </Row>
 
-      {/* Record type: correctable here, before saving, without opening the full editor. */}
-      {correctable && !editing ? (
+      {/* Task or observation: asked only when the note did not make it clear (Düzenle can always change it). */}
+      {correctable && !editing && issues.includes('type') ? (
         <View style={{ gap: spacing.xs }} testID={`question-type-${p.proposalId}`}>
-          {issues.includes('type') ? <Body>{t('capture.questions.type')}</Body> : null}
+          <Body>{t('capture.questions.type')}</Body>
           <Row style={{ alignItems: 'center' }}>
             <Body muted style={{ width: 104 }}>{t('capture.fields.type')}</Body>
             <Wrap>
@@ -77,9 +97,7 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
               ))}
             </Wrap>
           </Row>
-          {issues.includes('type') ? (
-            <Body muted testID={`type-suggestion-${p.proposalId}`}>{t('capture.questions.typeSuggested', { type: t(`capture.types.${e.type}`) })}</Body>
-          ) : null}
+          <Body muted testID={`type-suggestion-${p.proposalId}`}>{t('capture.questions.typeSuggested', { type: t(`capture.types.${e.type}`) })}</Body>
         </View>
       ) : null}
 
@@ -97,20 +115,24 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
       ) : (
         <>
           <Line label={t(`capture.fields.title_${e.type}`)} value={e.title || '—'} testID={`proposal-title-${p.proposalId}`} />
-          {(e.teamMemberId || MEMBER_REQUIRED.includes(e.type) || e.type === 'FOLLOW_UP') ? (
-            <Line label={t('capture.fields.member')} value={memberName(e.teamMemberId) ?? t('capture.noMember')} testID={`proposal-member-${p.proposalId}`} />
+          {e.teamMemberId || MEMBER_REQUIRED.includes(e.type) ? (
+            <Line label={e.type === 'FOLLOW_UP' ? t('capture.fields.assignee') : t('capture.fields.member')}
+              value={memberName(e.teamMemberId) ?? t('capture.noMember')} testID={`proposal-member-${p.proposalId}`} />
           ) : null}
-          {e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM' ? (
-            <Line label={t('capture.fields.due')} value={e.dueDate ? formatLongDate(e.dueDate, lang) : t('followUps.noDueDate')} testID={`proposal-due-${p.proposalId}`} />
+          {(e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM') && e.dueDate ? (
+            <Line label={t('capture.fields.due')} value={formatLongDate(e.dueDate, lang)} testID={`proposal-due-${p.proposalId}`} />
           ) : null}
           {e.type === 'OBSERVATION' ? <Line label={t('observations.sentiment')} value={t(`sentiment.${e.sentiment}`)} /> : null}
           {e.type === 'AGENDA_ITEM' ? (
-            <Line label={t('capture.category')} value={enabledCategories.find((c) => c.id === e.agendaCategoryId)?.name ?? '—'} />
+            <Line label={t('capture.category')} value={agendaCategoryLabel(enabledCategories.find((c) => c.id === e.agendaCategoryId), t)} />
           ) : null}
         </>
       )}
-      {e.reminderAt ? <Line label={t('capture.fields.reminder')} value={formatDateTime(e.reminderAt, lang)} testID={`proposal-reminder-${p.proposalId}`} /> : null}
-      {e.type === 'FOLLOW_UP' || (e.type === 'AGENDA_ITEM' && e.priority !== 'NORMAL') ? (
+      {e.reminderAt ? (
+        <Line label={t('capture.fields.reminder')} testID={`proposal-reminder-${p.proposalId}`}
+          value={defaultTime ? `${formatDateTime(e.reminderAt, lang)} · ${t('capture.defaultReminderTime')}` : formatDateTime(e.reminderAt, lang)} />
+      ) : null}
+      {(e.type === 'FOLLOW_UP' || e.type === 'AGENDA_ITEM') && e.priority !== 'NORMAL' ? (
         <Line label={t('followUps.priority')} value={t(`priority.${e.priority}`)} testID={`proposal-priority-${p.proposalId}`} />
       ) : null}
 
@@ -196,7 +218,7 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
       {editing && !isAction ? (
         <View style={{ gap: spacing.sm }}>
           <Wrap>
-            {CREATABLE_TYPES.map((ty) => <Chip key={ty} label={t(`capture.types.${ty}`)} selected={!e.typeUnresolved && e.type === ty} onPress={() => chooseType(ty)} />)}
+            {CREATABLE_TYPES.map((ty) => <Chip key={ty} label={t(`capture.types.${ty}`)} selected={!e.typeUnresolved && e.type === ty} onPress={() => chooseType(ty)} testID={`type-${ty}-${p.proposalId}`} />)}
           </Wrap>
           <Field label={t('observations.titleField')} value={e.title} onChangeText={(v) => onChange({ title: v })}
             error={issues.includes('title') ? t('common.required') : undefined} testID={`edit-title-${p.proposalId}`} />
@@ -215,14 +237,25 @@ export function ProposalPreview({ proposal: p, edit: e, issues, team, categories
           ) : null}
           {e.type === 'AGENDA_ITEM' ? (
             <Choice label={t('capture.category')} options={enabledCategories.map((c) => c.id)} value={e.agendaCategoryId}
-              onChange={(v) => onChange({ agendaCategoryId: v })} labelFor={(id) => enabledCategories.find((c) => c.id === id)?.name ?? id} />
+              onChange={(v) => onChange({ agendaCategoryId: v })} labelFor={(id) => agendaCategoryLabel(enabledCategories.find((c) => c.id === id), t)} />
           ) : null}
           {e.type !== 'OBSERVATION' && e.type !== 'STRATEGIC_IDEA' ? (
             <Field label={t('followUps.dueDate')} placeholder="YYYY-MM-DD" value={e.dueDate} autoCapitalize="none"
               onChangeText={(v) => onChange({ dueDate: v, dateUnresolved: false })} error={issues.includes('date') ? 'YYYY-MM-DD' : undefined}
               hint={p.dueDateText ? `“${p.dueDateText}”` : undefined} testID={`edit-due-${p.proposalId}`} />
           ) : null}
-          {e.reminderAt ? <Chip label={t('capture.removeReminder')} onPress={() => onChange({ reminderAt: null })} /> : null}
+          {e.reminderAt && reminderDay ? (
+            <View style={{ gap: spacing.xs }}>
+              <Body muted>{t('capture.fields.reminderTime')}</Body>
+              <Wrap>
+                {REMINDER_TIMES.map((time) => (
+                  <Chip key={time} label={time} testID={`edit-reminder-${p.proposalId}-${time}`} selected={localTime(e.reminderAt!) === time}
+                    onPress={() => onChange({ reminderAt: reminderInstant(reminderDay, time) ?? e.reminderAt })} />
+                ))}
+                <Chip label={t('capture.removeReminder')} testID={`edit-reminder-remove-${p.proposalId}`} onPress={() => onChange({ reminderAt: null })} />
+              </Wrap>
+            </View>
+          ) : null}
         </View>
       ) : null}
       {editing && e.type === 'RESCHEDULE_FOLLOW_UP' ? (

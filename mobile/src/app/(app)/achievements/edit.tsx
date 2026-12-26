@@ -117,7 +117,7 @@ export default function AchievementEditScreen() {
       )} />
       <Controller control={control} name="teamMemberIds" render={({ field }) => (
         <MultiChoice label={t('achievements.members')} options={(team.data ?? []).map((m) => m.id)} values={field.value}
-          onChange={field.onChange} labelFor={(mid) => team.data?.find((m) => m.id === mid)?.fullName ?? mid} />
+          onChange={field.onChange} labelFor={(mid) => team.data?.find((m) => m.id === mid)?.fullName ?? t('common.none')} />
       )} />
       <SectionTitle>{t('achievements.metrics')}</SectionTitle>
       {metrics.fields.map((f, idx) => (

@@ -137,17 +137,18 @@ export function Chip({ label, selected, onPress, tone, testID }: {
 }
 
 /** Single-choice selector rendered as wrapping chips. */
-export function Choice<T extends string>({ label, options, value, onChange, labelFor, allowEmpty }: {
+export function Choice<T extends string>({ label, options, value, onChange, labelFor, allowEmpty, testID }: {
   label: string; options: readonly T[]; value: T | null | undefined; onChange: (v: T | null) => void;
-  labelFor: (v: T) => string; allowEmpty?: boolean;
+  labelFor: (v: T) => string; allowEmpty?: boolean; testID?: string;
 }) {
   const p = usePalette();
   return (
-    <View style={{ gap: spacing.xs }}>
+    <View style={{ gap: spacing.xs }} testID={testID}>
       <Text style={[styles.label, { color: p.textMuted }]}>{label}</Text>
       <View style={styles.wrap}>
         {options.map((o) => (
-          <Chip key={o} label={labelFor(o)} selected={value === o} onPress={() => onChange(allowEmpty && value === o ? null : o)} />
+          <Chip key={o} label={labelFor(o)} selected={value === o} onPress={() => onChange(allowEmpty && value === o ? null : o)}
+            testID={testID ? `${testID}-${o}` : undefined} />
         ))}
       </View>
     </View>

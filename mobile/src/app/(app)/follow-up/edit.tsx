@@ -30,14 +30,14 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 
 export default function FollowUpEditScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, teamMemberId } = useLocalSearchParams<{ id?: string; teamMemberId?: string }>();
   const { t } = useTranslation();
   const idempotencyKey = useIdempotencyKey();
   const team = useActiveTeam();
   const existing = useQuery({ queryKey: keys.followUp(id ?? ''), queryFn: () => followUpApi.get(id!), enabled: !!id });
   const { control, handleSubmit, reset } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { title: '', description: '', teamMemberId: null, projectReference: '', priority: 'NORMAL', dueDate: '', recurrence: 'NONE', remindUntilCompleted: false },
+    defaultValues: { title: '', description: '', teamMemberId: teamMemberId || null, projectReference: '', priority: 'NORMAL', dueDate: '', recurrence: 'NONE', remindUntilCompleted: false },
   });
 
   useEffect(() => {
