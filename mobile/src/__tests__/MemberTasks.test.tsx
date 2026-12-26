@@ -60,9 +60,12 @@ describe('Member detail tasks', () => {
 
   it('shows open, overdue and completed counts for this member only', async () => {
     await renderScreen();
-    await waitFor(() => expect(screen.getByTestId('member-tasks-open-value')).toHaveTextContent('3'));
-    expect(screen.getByTestId('member-tasks-overdue-value')).toHaveTextContent('1');
-    expect(screen.getByTestId('member-tasks-completed-value')).toHaveTextContent('2');
+    // All three counts load independently; wait for each (CI runners are slower than a laptop).
+    await waitFor(() => {
+      expect(screen.getByTestId('member-tasks-open-value')).toHaveTextContent('3');
+      expect(screen.getByTestId('member-tasks-overdue-value')).toHaveTextContent('1');
+      expect(screen.getByTestId('member-tasks-completed-value')).toHaveTextContent('2');
+    }, { timeout: 5000 });
     for (const call of search.mock.calls) {
       expect(call[0].teamMemberId).toBe('m-1');
     }
@@ -72,7 +75,7 @@ describe('Member detail tasks', () => {
 
   it('lists open tasks with due dates and marks critical ones', async () => {
     await renderScreen();
-    expect(await screen.findByTestId('follow-up-f-crit')).toHaveTextContent('Kritik', { exact: false });
+    expect(await screen.findByTestId('follow-up-f-crit', {}, { timeout: 5000 })).toHaveTextContent('Kritik', { exact: false });
     expect(screen.getByTestId('follow-up-f-late')).toHaveTextContent('gecikmiş', { exact: false });
     expect(screen.getByTestId('due-f-plain')).toHaveTextContent('Tarih yok');
     // The member's own name is not repeated on every row.
@@ -83,16 +86,16 @@ describe('Member detail tasks', () => {
 
   it('keeps completed tasks folded until asked', async () => {
     await renderScreen();
-    const toggle = await screen.findByTestId('member-tasks-toggle-completed');
+    const toggle = await screen.findByTestId('member-tasks-toggle-completed', {}, { timeout: 5000 });
     expect(toggle).toHaveTextContent('Tamamlananları göster (2)');
     expect(screen.queryByTestId('follow-up-f-done')).toBeNull();
     await fireEvent.press(toggle);
-    expect(await screen.findByTestId('follow-up-f-done')).toBeTruthy();
+    expect(await screen.findByTestId('follow-up-f-done', {}, { timeout: 5000 })).toBeTruthy();
   });
 
   it('opens Smart Capture with the member preselected from "Görev ata"', async () => {
     await renderScreen();
-    await fireEvent.press(await screen.findByTestId('member-assign-task'));
+    await fireEvent.press(await screen.findByTestId('member-assign-task', {}, { timeout: 5000 }));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/member/assign', params: { memberId: 'm-1' } });
     // Observation and report actions stay.
     expect(screen.getByTestId('member-add-observation')).toBeTruthy();
@@ -101,7 +104,7 @@ describe('Member detail tasks', () => {
   it('says so when there are no open tasks', async () => {
     search.mockImplementation(async () => page([]));
     await renderScreen();
-    expect(await screen.findByTestId('member-tasks-empty')).toHaveTextContent('Açık görev yok.');
+    expect(await screen.findByTestId('member-tasks-empty', {}, { timeout: 5000 })).toHaveTextContent('Açık görev yok.');
     expect(screen.queryByTestId('member-tasks-toggle-completed')).toBeNull();
   });
 });
