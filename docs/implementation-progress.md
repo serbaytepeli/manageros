@@ -241,6 +241,11 @@ API and data notes:
 - No schema migration: `user_preferences.default_reminder_time` already existed; the app now lets the manager
   change it.
 - The server label for OWNERSHIP is now "Sorumluluk Alma", matching the app.
+- Spring Boot 4.2.0 → 4.2.1 (patch release). The CI image scan reported CVE-2026-118028 (CRITICAL) in
+  `tomcat-embed-core` 11.0.27; Boot 4.2.1 ships Tomcat 11.0.30, which fixes it. The local results in the table
+  above were run on Boot 4.2.0. After the bump, Maven Central rate-limited this container (HTTP 429), so the
+  backend suites on 4.2.1 ran **only in CI** (GitHub Actions: `test` and `integrationTest` passed, Trivy image
+  scans passed).
 
 Remaining work:
 - Check the card, the member page and Settings on a physical iPhone with keyboard dictation, Larger Text and
