@@ -105,7 +105,7 @@ const en: Dictionary = {
     UNCOVERED_COMPETENCIES: 'Some competencies have no observations.',
   },
   followUps: {
-    filteredBy: '{{view}} · {{count}} items', clearFilter: 'Clear filter',
+    filteredBy: '{{view}} · {{count}} items',
     title: 'Follow-ups', add: 'Add follow-up', titleField: 'Title', description: 'Description', member: 'Related person',
     priority: 'Priority', dueDate: 'Due date', recurrence: 'Recurrence', complete: 'Complete', reopen: 'Reopen',
     reschedule: 'Reschedule', snooze: 'Snooze 1 day', waiting: 'Awaiting response', inProgress: 'In progress', history: 'History',

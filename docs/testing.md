@@ -67,7 +67,8 @@ npm run test:ci     # with coverage
 | `CaptureScreen.test.tsx` (one-confirmation card) | The full Ahmet command card (task, assignee, due 1 January 2027, reminder 31 December 09:00 "varsayılan saat", Kritik) saves with one tap and no manual fields; normal priority, empty due date and type buttons are hidden; Düzenle shows type, fields and reminder time; no unrequested reminder; member preselected from a member page |
 | `MemberTasks.test.tsx` | Member page: open / overdue / completed counts for that member only (cancelled not counted), open list with due dates and critical mark, completed tasks folded, rows open the task, "Görev ata" opens capture with the member |
 | `labels.test.ts`, `ObservationEditScreen.test.tsx` | Built-in competencies and agenda categories show TR/EN names, never ids; custom names kept; competencies filtered by role |
-| `DashboardScreen.test.tsx`, `FollowUpsScreen.test.tsx` | Cards open the matching filtered list, counts equal the list, filter removal, refresh success and failure (data kept, message shown), briefing order and detail navigation |
+| `TabsLayout.test.tsx` | Tapping Takip in the tab bar opens it on Tümü |
+| `DashboardScreen.test.tsx`, `FollowUpsScreen.test.tsx` | Cards open the matching filtered list (a repeated tap re-applies it), counts equal the list, filters in order Tümü → Tamamlanan wrapping without horizontal scroll, Tümü as default and as reset, filter kept after returning from a task, refresh success and failure (data kept, message shown), briefing order and detail navigation |
 
 ## End-to-end smoke test
 

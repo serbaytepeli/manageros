@@ -196,8 +196,11 @@ no push server.
   inside the word. At very large accessibility sizes the cards stack in one column.
 
 - The four cards (Bugün, Gecikmiş, Kritik, Yanıt bekleniyor) open **Takipler** filtered to the same view
-  that produced the number. The filter row shows the count of the list below it. **Filtreyi kaldır** clears
-  the filter.
+  that produced the number. The filter row shows the count of the list below it. Tap **Tümü** to clear the
+  filter.
+- **Takip filters:** Tümü, Açık, Bugün, Gecikmiş, Yaklaşan, Kritik, Bekleyen, Tamamlanan. They wrap onto as
+  many rows as the screen width and text size need, so there is no sideways scrolling and no cut-off label.
+  Opening **Takip** from the tab bar starts on **Tümü**. Coming back from a task keeps the filter you chose.
 - Pull down to refresh: both the dashboard and the briefing are fetched again, and the time of the last
   successful update is shown. If the refresh fails, the previous data stays on screen with a short error
   line. There is no modal.

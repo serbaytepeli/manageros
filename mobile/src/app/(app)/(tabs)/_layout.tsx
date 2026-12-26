@@ -49,7 +49,17 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: t('tabs.today'), tabBarIcon: icon('sunny-outline') }} />
       <Tabs.Screen name="team" options={{ title: t('tabs.team'), tabBarIcon: icon('people-outline') }} />
       <Tabs.Screen name="capture" options={{ title: t('tabs.capture'), tabBarIcon: icon('mic-outline'), headerRight: () => null }} />
-      <Tabs.Screen name="follow-ups" options={{ title: t('tabs.followUps'), tabBarIcon: icon('checkbox-outline') }} />
+      <Tabs.Screen
+        name="follow-ups"
+        options={{ title: t('tabs.followUps'), tabBarIcon: icon('checkbox-outline') }}
+        // Entering Takip from the tab bar always starts at "Tümü"; dashboard cards still pass their own view.
+        listeners={{
+          tabPress: (e) => {
+            e.preventDefault();
+            router.navigate({ pathname: '/follow-ups', params: { view: 'ALL', at: String(Date.now()) } });
+          },
+        }}
+      />
       <Tabs.Screen name="more" options={{ title: t('tabs.more'), tabBarIcon: icon('ellipsis-horizontal-circle-outline') }} />
     </Tabs>
   );

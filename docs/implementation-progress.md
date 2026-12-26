@@ -251,3 +251,24 @@ Remaining work:
 - Check the card, the member page and Settings on a physical iPhone with keyboard dictation, Larger Text and
   dark mode.
 - The local rule engine covers the documented phrasings; other wording may still need Düzenle or a question.
+
+## Milestone 8 — Takip filter layout
+
+Results from runs in the development container on 26 December 2026.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Horizontal scrolling filter row | Removed: the filters wrap onto new rows; labels have no line limit | Jest: `FollowUpsScreen.test.tsx` |
+| Filter order | Tümü, Açık, Bugün, Gecikmiş, Yaklaşan, Kritik, Bekleyen, Tamamlanan | Jest: `FollowUpsScreen.test.tsx` |
+| Default when opened from the tab bar | Tümü (ALL), also when the tab is tapped again | Jest: `TabsLayout.test.tsx`, `FollowUpsScreen.test.tsx` |
+| Dashboard cards (Kritik, Bugün, Gecikmiş, Bekleyen) | Still select their filter; a repeated tap on the same card re-applies it | Jest: `DashboardScreen.test.tsx`, `FollowUpsScreen.test.tsx` |
+| Back from a task detail | The chosen filter is kept | Jest: `FollowUpsScreen.test.tsx` |
+| "Filtreyi kaldır" button | Removed; Tümü clears the filter. The unused TR/EN string was removed from both languages. | Jest: `FollowUpsScreen.test.tsx`, `i18n.test.ts` |
+| Backend and API | Unchanged | — |
+| On a physical iPhone or Android device | **Not verified.** No device or simulator is available in the container. | Checklist in the pull request |
+
+| Check | Result |
+|---|---|
+| Mobile `tsc --noEmit` | Clean |
+| Mobile `expo lint` | No errors |
+| Mobile Jest | **19 suites, 177 tests passed** |

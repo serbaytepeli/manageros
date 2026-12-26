@@ -103,7 +103,7 @@ const tr = {
     UNCOVERED_COMPETENCIES: 'Bazı yetkinlikler için gözlem bulunmuyor.',
   },
   followUps: {
-    filteredBy: '{{view}} · {{count}} kayıt', clearFilter: 'Filtreyi kaldır',
+    filteredBy: '{{view}} · {{count}} kayıt',
     title: 'Takipler', add: 'Takip ekle', titleField: 'Başlık', description: 'Açıklama', member: 'İlgili kişi',
     priority: 'Öncelik', dueDate: 'Son tarih', recurrence: 'Tekrar', complete: 'Tamamla', reopen: 'Yeniden aç',
     reschedule: 'Ertele', snooze: '1 gün ertele', waiting: 'Yanıt bekleniyor', inProgress: 'Devam ediyor', history: 'Geçmiş',

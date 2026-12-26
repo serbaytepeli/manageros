@@ -18,9 +18,12 @@ import { formatDate, formatTime } from '../../../utils/date';
 /** The Screen component pads its content by spacing.lg on both sides. */
 const SCREEN_INSET = spacing.lg * 2;
 
-/** Opens the follow-up list with the same view the card counts, so the number and the list always agree. */
+/**
+ * Opens the follow-up list with the same view the card counts, so the number and the list always agree. `at`
+ * makes tapping the same card again re-apply its filter even if the manager changed it in between.
+ */
 function openFollowUps(view: FollowUpView) {
-  router.navigate({ pathname: '/follow-ups', params: { view } });
+  router.navigate({ pathname: '/follow-ups', params: { view, at: String(Date.now()) } });
 }
 
 export default function TodayScreen() {
