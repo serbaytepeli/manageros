@@ -1,7 +1,7 @@
 import { QueryClient, useQuery } from '@tanstack/react-query';
 
 import { ApiError } from './errors';
-import { agendaApi, aiApi, competencyApi, preferencesApi, teamApi } from './endpoints';
+import { agendaApi, aiApi, chatGptApi, competencyApi, preferencesApi, teamApi } from './endpoints';
 
 /**
  * Server data is cached in memory only (no persister), so sensitive records never touch disk
@@ -61,3 +61,6 @@ export const usePreferences = () => useQuery({ queryKey: keys.preferences, query
 export const useAiStatus = () => useQuery({ queryKey: keys.aiStatus, queryFn: aiApi.status });
 /** True when AI features run on the manager's own ChatGPT plan. */
 export const useUsesChatGptPlan = () => useAiStatus().data?.provider === 'chatgpt_subscription';
+/** This manager's own ChatGPT plan connection; fetched only when the server runs that provider. */
+export const useChatGptStatus = (enabled: boolean) =>
+  useQuery({ queryKey: keys.chatGpt, queryFn: chatGptApi.status, enabled });

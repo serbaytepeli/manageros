@@ -311,3 +311,33 @@ Notes:
   That test absorbs the cold Babel transform of the screen on an uncached runner; the same suite already took
   ~7.8 s on PR #40's CI, and it passes in 0.3 s locally. Jest's `testTimeout` is now 20 s; no test was skipped
   or weakened.
+
+### Milestone 9.1: review fixes for PR #41 (26 December 2026)
+
+Results from runs in the development container. OpenAI was a local mock in every test; no real account or token
+was used.
+
+| Finding | Change | Regression tests |
+|---|---|---|
+| Races between callback, refresh, disconnect and account switch | Every change to one account's connection runs under a per-account lock, which also serializes refresh. Each sign-in attempt carries an epoch that start and disconnect move on. A callback for a cancelled or superseded attempt is refused; if its code was already being exchanged, nothing is stored and the new session is revoked. Each `state` is single-use even under concurrent callbacks. | `ChatGptConnectionServiceTest`: `callbackArrivingAfterDisconnectDoesNotReconnect`, `disconnectDuringTokenExchangeWinsAndTheNewSessionIsRevoked`, `aNewerAttemptMakesTheOlderCallbackInvalid`, `duplicateConcurrentCallbacksExchangeTheCodeOnce`, `lateErrorFromAnOlderTokenDoesNotTouchTheCurrentConnection` |
+| Disconnect must revoke the latest refresh token; no blind delete when switching account | Disconnect takes the token under the lock after any refresh in progress, erases the tokens, then revokes. "Use another account" keeps the current connection until the new account is fully validated, then replaces it and revokes the old session. A cancelled or failed switch changes nothing. | `disconnectWaitsForARefreshInProgressAndRevokesTheRotatedToken`, `switchingAccountKeepsTheCurrentConnectionUntilTheNewOneIsValidated`, `failedAccountSwitchLeavesTheCurrentConnectionIntact` |
+| Plan permission from the token response only | The callback's `scope` is ignored; a token response without `scope` grants nothing | `planUsageIsTakenFromTheTokenResponseNotTheCallback`, `tokenResponseWithoutScopeDoesNotAuthorizePlanUsage` |
+| Mobile keeps waiting until OAuth completes | The server reports `inProgress` (waiting for the browser, then `COMPLETING` while tokens are validated). The app polls every 2 s until it ends, refetches on return to the foreground, and shows the result by itself. | `ChatGptCard.test.tsx`: polling through waiting → verifying → result and stop, failed and not-eligible results, polling right after Continue, foreground refetch |
+| Models unavailable or account not eligible | New statuses `NOT_ELIGIBLE` and `UNVERIFIED` (migration `V3`; V2 untouched). Only a successful model-list read makes a connection `CONNECTED`; a refresh never does. "Try again" uses `POST /api/v1/ai/chatgpt/recheck`. The composer label appears only for a usable connection. | `notEligibleAccountIsNeverShownAsUsable`, `unavailableModelListLeavesTheConnectionUnverifiedUntilItLoads`, `emptyModelListIsNotUsable`, `refreshNeverPromotesAnUnverifiedConnection`, `ChatGptSubscriptionIT`, mobile unverified, recheck and badge tests |
+| SSE stalls and timeouts | The JDK client's request timeout only covered waiting for headers. The stream is now read on a virtual thread under an idle timeout (30 s) and a total deadline (80 s, below core's 90 s read timeout), ending with `chatgpt-timeout` (504). | `ChatGptSubscriptionModelClientTest`: silent stream (ended in 0.44 s with a 400 ms idle limit), keep-alive trickle past the deadline (0.94 s with a 900 ms deadline), no headers (0.61 s), dropped connection, slow but steady stream completes |
+| Local HTTP vs production HTTPS | `docs/chatgpt-subscription.md` → "Transport security" lists each plain-HTTP hop, why it is allowed and its limits, and states that shared or production deployments must serve core over HTTPS only | — |
+
+| Check | Result |
+|---|---|
+| Backend `test` | **AI service 261, core 53 passed** |
+| Backend `integrationTest` (Testcontainers, Postgres 16) | **32 passed** |
+| Race and timeout suites repeated 5× (`--rerun-tasks`) | 5/5 green |
+| Boot smoke test (`prod` profile, both jars, fresh Postgres 16) | Health UP; Flyway applied V1, V2, V3. Status shows `inProgress` while pending and clears it after disconnect; `recheck` without a connection gives `chatgpt-not-connected`. No tokens, state or nonce in either log. |
+| OpenAPI snapshot | Regenerated: 80 paths (+ `recheck`) |
+| Mobile `tsc` / `expo lint` / Jest | Clean / no problems / **20 suites, 194 tests passed** |
+| `docker compose config` | Valid |
+| Real ChatGPT Plus sign-in and inference | **Not run here** (needs the owner's account and a browser on the Mac) |
+| On a physical iPhone | **Not verified** |
+
+Note: the mobile card suite now clears the React Query cache after each test. Otherwise a cached query's
+5-minute garbage-collection timer held Jest open after the last test.

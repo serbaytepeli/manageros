@@ -218,7 +218,7 @@ export default function CaptureScreen() {
   return (
     <Screen>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
-      <ChatGptPlanBadge active={ai.data?.provider === 'chatgpt_subscription'} />
+      <ChatGptPlanBadge />
       {memberId ? (
         <View style={{ gap: spacing.xs }} testID="capture-member-context">
           <SectionTitle>{t('capture.forMember', { name: member ? (member.displayName || member.fullName) : '…' })}</SectionTitle>

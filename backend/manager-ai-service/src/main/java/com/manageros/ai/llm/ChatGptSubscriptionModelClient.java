@@ -2,7 +2,12 @@ package com.manageros.ai.llm;
 
 import com.manageros.ai.config.AiServiceProperties;
 import com.manageros.ai.error.AiServiceException;
+import java.io.BufferedReader;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,8 +18,14 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -35,6 +46,11 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
 
     private static final Logger log = LoggerFactory.getLogger(ChatGptSubscriptionModelClient.class);
     private static final int MAX_ERROR_BODY = 16 * 1024;
+    /**
+     * The response body is read on a virtual thread while the request thread enforces the idle timeout and the
+     * deadline: a read blocked on a silent connection cannot be relied on to wake up when the stream is closed.
+     */
+    private static final ExecutorService READERS = Executors.newVirtualThreadPerTaskExecutor();
 
     private final AiServiceProperties.ChatGpt config;
     private final ObjectMapper mapper;
@@ -90,14 +106,15 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
                 || credential.model() == null || credential.model().isBlank()) {
             throw SubscriptionErrors.notConnected();
         }
+        long deadline = System.nanoTime() + config.timeout().toNanos();
         try {
-            return stream(credential, system, user, schemaName, schema, true);
+            return stream(credential, system, user, schemaName, schema, true, deadline);
         } catch (CapabilityRejected e) {
             // Structured output is not listed as unsupported, but if an account rejects it, ask for the same
             // schema in the instructions instead. The output is validated the same way either way.
             log.info("ChatGPT plan rejected structured output; retrying with schema in instructions");
             try {
-                return stream(credential, system, user, schemaName, schema, false);
+                return stream(credential, system, user, schemaName, schema, false, deadline);
             } catch (CapabilityRejected again) {
                 throw again.mapped;
             }
@@ -105,7 +122,7 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
     }
 
     private Result stream(SubscriptionCredential credential, String system, String user, String schemaName,
-                          Map<String, Object> schema, boolean structured) {
+                          Map<String, Object> schema, boolean structured, long deadline) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", credential.model());
         body.put("instructions", system + "\n\nRespond with a single JSON object only (no Markdown) that conforms to "
@@ -118,18 +135,24 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
             body.put("text", Map.of("format", Map.of("type", "json_schema", "name", schemaName, "strict", true,
                     "schema", schema)));
         }
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) {
+            throw SubscriptionErrors.timeout(false);
+        }
         HttpRequest request = HttpRequest.newBuilder(URI.create(config.baseUrl() + "/v1/responses"))
-                .timeout(config.timeout())
+                // Covers connecting and waiting for the response headers; the stream itself is watched below.
+                .timeout(Duration.ofNanos(remaining))
                 .header("Authorization", "Bearer " + credential.accessToken())
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(write(body), StandardCharsets.UTF_8))
                 .build();
-        HttpResponse<Stream<String>> response;
+        HttpResponse<InputStream> response;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofLines());
+            response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (HttpTimeoutException e) {
-            throw new AiServiceException(HttpStatus.GATEWAY_TIMEOUT, "ai-timeout", "ChatGPT did not respond in time", e);
+            log.warn("ChatGPT plan request timed out before the response started");
+            throw SubscriptionErrors.timeout(false);
         } catch (IOException e) {
             throw AiServiceException.providerUnavailable("ChatGPT could not be reached", e);
         } catch (InterruptedException e) {
@@ -137,10 +160,18 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
             throw AiServiceException.providerUnavailable("Interrupted while calling ChatGPT", e);
         }
         String requestId = response.headers().firstValue("x-request-id").orElse(null);
-        try (Stream<String> lines = response.body()) {
-            int status = response.statusCode();
+        int status = response.statusCode();
+        try (WatchedStream watched = new WatchedStream(response.body())) {
+            BufferedReader reader = new BufferedReader(new InputStreamReader(watched, StandardCharsets.UTF_8));
             if (status < 200 || status >= 300) {
-                JsonNode error = errorBody(lines);
+                JsonNode error;
+                try {
+                    error = watched.await(() -> errorBody(reader), config.idleTimeout(), deadline);
+                } catch (StreamTimeout t) {
+                    throw SubscriptionErrors.timeout(false);
+                } catch (UncheckedIOException e) {
+                    error = mapper.createObjectNode();
+                }
                 String code = error.path("code").asString(null);
                 AiServiceException mapped = SubscriptionErrors.map(status, code, requestId);
                 log.warn("ChatGPT plan request failed: status={} code={} requestId={}", status, code, requestId);
@@ -152,8 +183,12 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
             }
             ResponsesStreamParser.Outcome outcome;
             try {
-                outcome = new ResponsesStreamParser(mapper, requestId).parse(lines.iterator());
-            } catch (java.io.UncheckedIOException e) {
+                outcome = watched.await(() -> new ResponsesStreamParser(mapper, requestId).parse(reader.lines().iterator()),
+                        config.idleTimeout(), deadline);
+            } catch (StreamTimeout t) {
+                log.warn("ChatGPT plan stream timed out: reason={} requestId={}", t.reason, requestId);
+                throw SubscriptionErrors.timeout(true);
+            } catch (UncheckedIOException e) {
                 throw new AiServiceException(HttpStatus.BAD_GATEWAY, SubscriptionErrors.INTERRUPTED,
                         "The ChatGPT response stream was interrupted; try again", e);
             } catch (AiServiceException e) {
@@ -169,9 +204,9 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
     }
 
     /** Reads the error JSON ({@code {"error":{...}}} or {@code {"detail":"..."}}), bounded in size. */
-    private JsonNode errorBody(Stream<String> lines) {
+    private JsonNode errorBody(BufferedReader reader) {
         StringBuilder sb = new StringBuilder();
-        lines.takeWhile(l -> sb.length() < MAX_ERROR_BODY).forEach(l -> sb.append(l).append('\n'));
+        reader.lines().takeWhile(l -> sb.length() < MAX_ERROR_BODY).forEach(l -> sb.append(l).append('\n'));
         try {
             JsonNode node = mapper.readTree(sb.toString());
             if (node == null) {
@@ -203,6 +238,94 @@ public class ChatGptSubscriptionModelClient implements ModelClient {
         }
     }
 
+    /** The stream was silent for longer than the idle timeout, or ran past the request deadline. */
+    static final class StreamTimeout extends RuntimeException {
+        final String reason;
+
+        StreamTimeout(String reason) {
+            super(reason, null, false, false);
+            this.reason = reason;
+        }
+    }
+
+    /** Response body wrapper that records when bytes last arrived. */
+    static final class WatchedStream extends FilterInputStream {
+        private volatile long lastActivity = System.nanoTime();
+
+        WatchedStream(InputStream in) {
+            super(in);
+        }
+
+        /**
+         * Runs {@code body} (which reads this stream) on a virtual thread and waits for it. If no bytes arrive for
+         * {@code idle}, or {@code deadline} passes, the read is abandoned: the stream is closed, the reader is
+         * interrupted and {@link StreamTimeout} is thrown on the calling thread.
+         */
+        <T> T await(Callable<T> body, Duration idle, long deadline) {
+            Future<T> future = READERS.submit(body);
+            long idleNanos = idle.toNanos();
+            long period = Math.max(TimeUnit.MILLISECONDS.toNanos(20), Math.min(idleNanos / 10, TimeUnit.SECONDS.toNanos(1)));
+            try {
+                while (true) {
+                    try {
+                        return future.get(period, TimeUnit.NANOSECONDS);
+                    } catch (TimeoutException e) {
+                        long now = System.nanoTime();
+                        String reason = now - deadline >= 0 ? "deadline" : now - lastActivity >= idleNanos ? "idle" : null;
+                        if (reason != null) {
+                            abandon(future);
+                            throw new StreamTimeout(reason);
+                        }
+                    }
+                }
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException re) {
+                    throw re;
+                }
+                if (cause instanceof IOException io) {
+                    throw new UncheckedIOException(io);
+                }
+                throw new IllegalStateException(cause);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                abandon(future);
+                throw AiServiceException.providerUnavailable("Interrupted while reading the ChatGPT response", e);
+            }
+        }
+
+        private void abandon(Future<?> future) {
+            future.cancel(true);
+            close();
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) {
+                lastActivity = System.nanoTime();
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] buf, int off, int len) throws IOException {
+            int n = super.read(buf, off, len);
+            if (n > 0) {
+                lastActivity = System.nanoTime();
+            }
+            return n;
+        }
+
+        @Override
+        public void close() {
+            try {
+                super.close();
+            } catch (IOException ignored) {
+                // Nothing more to read either way.
+            }
+        }
+    }
 
     private static final class CapabilityRejected extends RuntimeException {
         private final AiServiceException mapped;

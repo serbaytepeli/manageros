@@ -7,7 +7,7 @@ keeps it under the manager's control.
 
 | Area | Measure |
 |---|---|
-| Transport | Use HTTPS in any shared deployment. The local Compose stack uses HTTP on the LAN for development only. |
+| Transport | Use HTTPS in any shared deployment. The local Compose stack uses HTTP on the LAN for development only. The ChatGPT sign-in callback is plain HTTP on `127.0.0.1` because OpenAI requires a loopback redirect; every call to OpenAI is HTTPS. See [chatgpt-subscription.md → Transport security](chatgpt-subscription.md#transport-security-local-http-and-production-https). |
 | Passwords | Spring Security delegating encoder (bcrypt). Login errors are generic. Failed attempts are limited per account and per client address (5 per 15 minutes). |
 | Tokens | HS256 JWT access tokens (15 minutes). Opaque refresh tokens (30 days, stored hashed) are rotated on every use. Reuse of a rotated token revokes the whole session. Logout and "log out everywhere" revoke sessions server-side. |
 | Data at rest | Sensitive free text is encrypted with AES-256-GCM per column (`EncryptedStringConverter`). This covers observations, follow-ups, agenda items, achievements, strategic ideas, meeting notes, reports and versions, capture drafts, profile notes, idempotency responses and ChatGPT plan tokens. Ciphertexts carry a key id so keys can be rotated (`MANAGEROS_ENCRYPTION_ACTIVE_KEY_ID`). |

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.manageros.ai.config.AiServiceProperties;
 import com.manageros.ai.error.AiServiceException;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -33,7 +34,7 @@ class ChatGptSubscriptionModelClientTest {
         server = new MockWebServer();
         server.start();
         client = new ChatGptSubscriptionModelClient(new AiServiceProperties.ChatGpt(
-                server.url("/").toString(), Duration.ofSeconds(5)), mapper, credential::get);
+                server.url("/").toString(), Duration.ofSeconds(5), null), mapper, credential::get);
     }
 
     @AfterEach
@@ -210,5 +211,143 @@ class ChatGptSubscriptionModelClientTest {
     @Test
     void credentialToStringNeverShowsTheToken() {
         assertThat(new SubscriptionCredential(TOKEN, "m").toString()).doesNotContain(TOKEN);
+    }
+
+    // ------------------------------------------------------------------ timeouts (regression)
+
+    private ChatGptSubscriptionModelClient clientWith(Duration total, Duration idle) {
+        return new ChatGptSubscriptionModelClient(new AiServiceProperties.ChatGpt(
+                server.url("/").toString(), total, idle), mapper, credential::get);
+    }
+
+    private static AiServiceException timed(Runnable call, long maxMillis) {
+        long start = System.nanoTime();
+        try {
+            call.run();
+        } catch (AiServiceException e) {
+            long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertThat(took).as("returned within %d ms", maxMillis).isLessThan(maxMillis);
+            return e;
+        }
+        throw new AssertionError("expected a timeout");
+    }
+
+    /**
+     * A raw HTTP/1.1 server that sends the response headers and {@code first} immediately (flushed), then writes
+     * {@code tick} every {@code tickMillis} (or nothing when {@code tick} is null) without ever finishing.
+     */
+    private static final class StallingServer implements AutoCloseable {
+        final java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
+        final Thread thread;
+
+        StallingServer(String first, String tick, long tickMillis) throws java.io.IOException {
+            thread = Thread.ofVirtual().start(() -> {
+                try (java.net.Socket s = socket.accept()) {
+                    java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(),
+                            java.nio.charset.StandardCharsets.UTF_8));
+                    int length = 0;
+                    for (String line = in.readLine(); line != null && !line.isEmpty(); line = in.readLine()) {
+                        if (line.toLowerCase().startsWith("content-length:")) {
+                            length = Integer.parseInt(line.substring(15).trim());
+                        }
+                    }
+                    in.skip(length);
+                    java.io.OutputStream out = s.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    chunk(out, first);
+                    while (true) {
+                        Thread.sleep(tick == null ? 60_000 : tickMillis);
+                        if (tick != null) {
+                            chunk(out, tick);
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // client went away or the test ended
+                }
+            });
+        }
+
+        private static void chunk(java.io.OutputStream out, String text) throws java.io.IOException {
+            byte[] b = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out.write((Integer.toHexString(b.length) + "\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write(b);
+            out.write("\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+        }
+
+        String url() {
+            return "http://127.0.0.1:" + socket.getLocalPort();
+        }
+
+        @Override
+        public void close() throws java.io.IOException {
+            socket.close();
+            thread.interrupt();
+        }
+    }
+
+    private ChatGptSubscriptionModelClient clientFor(String url, Duration total, Duration idle) {
+        return new ChatGptSubscriptionModelClient(new AiServiceProperties.ChatGpt(url, total, idle), mapper, credential::get);
+    }
+
+    @Test
+    void streamThatGoesSilentAfterStartingTimesOut() throws Exception {
+        String started = sse("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}",
+                "{\"type\":\"response.output_text.delta\",\"delta\":\"{\\\"text\\\":\"}");
+        try (StallingServer stalling = new StallingServer(started, null, 0)) {
+            ChatGptSubscriptionModelClient c = clientFor(stalling.url(), Duration.ofSeconds(20), Duration.ofMillis(400));
+            AiServiceException e = timed(() -> c.completeJson("S", "U", "refined_text", OutputSchemas.refine()), 3000);
+            assertThat(e.code()).isEqualTo(SubscriptionErrors.TIMEOUT);
+            assertThat(e.status()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+            assertThat(e.getMessage()).contains("stopped responding");
+        }
+    }
+
+    @Test
+    void streamThatKeepsTricklingPastTheDeadlineTimesOut() throws Exception {
+        // Keep-alive comments arrive often enough to defeat the idle timeout, but the response never completes.
+        try (StallingServer stalling = new StallingServer(": open\n\n", ": keep-alive\n\n", 50)) {
+            ChatGptSubscriptionModelClient c = clientFor(stalling.url(), Duration.ofMillis(900), Duration.ofMillis(400));
+            AiServiceException e = timed(() -> c.completeJson("S", "U", "refined_text", OutputSchemas.refine()), 3000);
+            assertThat(e.code()).isEqualTo(SubscriptionErrors.TIMEOUT);
+            assertThat(e.getMessage()).contains("stopped responding");
+        }
+    }
+
+    @Test
+    void serverThatNeverSendsHeadersTimesOut() {
+        server.enqueue(stream(sse("{\"type\":\"response.completed\",\"response\":{}}"))
+                .setHeadersDelay(20, TimeUnit.SECONDS));
+        ChatGptSubscriptionModelClient c = clientWith(Duration.ofMillis(600), Duration.ofMillis(300));
+        AiServiceException e = timed(() -> c.completeJson("S", "U", "refined_text", OutputSchemas.refine()), 3000);
+        assertThat(e.code()).isEqualTo(SubscriptionErrors.TIMEOUT);
+        assertThat(e.getMessage()).contains("did not respond in time");
+    }
+
+    @Test
+    void connectionDroppedMidStreamIsInterruptedNotTimeout() {
+        server.enqueue(stream(sse("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}",
+                "{\"type\":\"response.output_text.delta\",\"delta\":\"{\"}"))
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
+        ChatGptSubscriptionModelClient c = clientWith(Duration.ofSeconds(10), Duration.ofSeconds(5));
+        AiServiceException e = timed(() -> c.completeJson("S", "U", "refined_text", OutputSchemas.refine()), 5000);
+        assertThat(e.code()).isEqualTo(SubscriptionErrors.INTERRUPTED);
+    }
+
+    @Test
+    void slowButSteadyStreamCompletes() {
+        String body = sse("{\"type\":\"response.output_text.delta\",\"delta\":\"{\\\"text\\\":\\\"ok\\\"}\"}",
+                "{\"type\":\"response.completed\",\"response\":{}}");
+        server.enqueue(stream(body).throttleBody(16, 40, TimeUnit.MILLISECONDS));
+        ChatGptSubscriptionModelClient c = clientWith(Duration.ofSeconds(10), Duration.ofMillis(500));
+        assertThat(c.completeJson("S", "U", "refined_text", OutputSchemas.refine()).json()).isEqualTo("{\"text\":\"ok\"}");
+    }
+
+    @Test
+    void idleTimeoutNeverExceedsTheTotalDeadline() {
+        AiServiceProperties.ChatGpt cfg = new AiServiceProperties.ChatGpt(null, Duration.ofSeconds(10), Duration.ofSeconds(60));
+        assertThat(cfg.idleTimeout()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(new AiServiceProperties.ChatGpt(null, null, null).idleTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 }

@@ -37,6 +37,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -79,6 +81,7 @@ class ChatGptConnectionServiceTest {
     volatile String grantedScope = PLAN_SCOPES;
     volatile Function<RecordedRequest, MockResponse> tokenOverride;
     volatile Function<RecordedRequest, MockResponse> revokeOverride;
+    volatile Function<RecordedRequest, MockResponse> modelsOverride;
     final AtomicInteger refreshCounter = new AtomicInteger();
 
     @BeforeEach
@@ -115,6 +118,9 @@ class ChatGptConnectionServiceTest {
                         return revokeOverride != null ? revokeOverride.apply(r) : new MockResponse().setResponseCode(200);
                     }
                     if (path.equals("/v1/models")) {
+                        if (modelsOverride != null) {
+                            return modelsOverride.apply(r);
+                        }
                         return json("{\"models\":[{\"slug\":\"gpt-plan-b\",\"display_name\":\"Plan B\",\"visibility\":\"list\"},"
                                 + "{\"slug\":\"hidden\",\"display_name\":\"Hidden\",\"visibility\":\"hide\"},"
                                 + "{\"slug\":\"gpt-plan-a\",\"display_name\":\"Plan A\",\"visibility\":\"list\"}]}");
@@ -472,12 +478,29 @@ class ChatGptConnectionServiceTest {
     @Test
     void rejectedAccessTokenDuringInferenceForcesRefresh() throws Exception {
         connect(alice);
-        service.onAiError(alice, "chatgpt-reauth-required");
+        service.onAiError(alice, "chatgpt-reauth-required", "access-1");
         assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-2");
-        service.onAiError(alice, "chatgpt-usage-limit");
+        service.onAiError(alice, "chatgpt-usage-limit", "access-2");
         assertThat(service.status(alice, true).lastErrorCode()).isEqualTo("chatgpt-usage-limit");
-        service.onAiSuccess(alice);
+        service.onAiSuccess(alice, "access-2");
         assertThat(service.status(alice, true).lastErrorCode()).isNull();
+    }
+
+    @Test
+    void lateErrorFromAnOlderTokenDoesNotTouchTheCurrentConnection() throws Exception {
+        connect(alice);
+        clock.advance(Duration.ofMinutes(59));
+        assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-2");
+        // A request that started with access-1 fails after the refresh: ignored.
+        service.onAiError(alice, "chatgpt-not-eligible", "access-1");
+        service.onAiError(alice, "chatgpt-reauth-required", "access-1");
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.CONNECTED);
+        assertThat(db.get(alice).getLastErrorCode()).isNull();
+        assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-2");
+        // After a disconnect, no late error is recorded at all.
+        service.disconnect(alice, false);
+        service.onAiError(alice, "chatgpt-usage-limit", "access-2");
+        assertThat(db.get(alice).getLastErrorCode()).isNull();
     }
 
     // ------------------------------------------------------------------ models
@@ -546,6 +569,288 @@ class ChatGptConnectionServiceTest {
         Map<String, String> q = query(openConnectLink(service.start(alice, false)));
         assertThat(q.get("client_id")).isEqualTo("dynamic_agent_client");
         assertThat(q).doesNotContainKey("login_hint");
+    }
+
+    // ------------------------------------------------------------------ races (regression)
+
+    /** Blocks the matching token-endpoint call until {@code release} counts down. */
+    void blockToken(String grantType, CountDownLatch entered, CountDownLatch release, String accessToken, String refreshToken) {
+        tokenOverride = r -> {
+            Map<String, String> form = form(r);
+            if (!grantType.equals(form.get("grant_type"))) {
+                return new MockResponse().setResponseCode(500);
+            }
+            entered.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+                String id = "authorization_code".equals(grantType) ? ",\"id_token\":\"" + idToken() + "\"" : "";
+                return json("{\"access_token\":\"" + accessToken + "\",\"refresh_token\":\"" + refreshToken + "\"" + id
+                        + ",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"" + grantedScope + "\"}");
+            } catch (Exception e) {
+                return new MockResponse().setResponseCode(500);
+            }
+        };
+    }
+
+    List<String> revokedTokens() {
+        return requests.stream().filter(r -> "/oauth/revoke".equals(r.getPath())).map(r -> form(r).get("token")).toList();
+    }
+
+    @Test
+    void callbackArrivingAfterDisconnectDoesNotReconnect() throws Exception {
+        ChatGptConnectionService.ConnectStart start = service.start(alice, false);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        service.disconnect(alice, false);
+        ChatGptCallbackServer.Page page = service.callback(Map.of("code", "auth-code", "state", q.get("state"),
+                "client_id", ISSUED));
+        assertThat(page.status()).isEqualTo(400);
+        assertThat(tokenRequests()).isZero();
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.NOT_CONNECTED);
+        assertThat(db.get(alice).getRefreshToken()).isNull();
+    }
+
+    @Test
+    void disconnectDuringTokenExchangeWinsAndTheNewSessionIsRevoked() throws Exception {
+        ChatGptConnectionService.ConnectStart start = service.start(alice, false);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        blockToken("authorization_code", entered, release, "late-access", "late-refresh");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        Future<ChatGptCallbackServer.Page> callback = pool.submit(() -> service.callback(
+                Map.of("code", "auth-code", "state", q.get("state"), "client_id", ISSUED)));
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        // While the code is being exchanged the app keeps showing the attempt as in progress.
+        ChatGptConnectionService.Status during = service.status(alice, true);
+        assertThat(during.inProgress()).isTrue();
+        assertThat(during.pending()).isNull();
+        assertThat(during.lastAttempt().outcome()).isEqualTo("COMPLETING");
+
+        service.disconnect(alice, false);
+        release.countDown();
+        ChatGptCallbackServer.Page page = callback.get(10, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertThat(page.status()).isEqualTo(409);
+        ChatGptConnection c = db.get(alice);
+        assertThat(c.getStatus()).isEqualTo(ChatGptConnection.Status.NOT_CONNECTED);
+        assertThat(c.getAccessToken()).isNull();
+        assertThat(c.getRefreshToken()).isNull();
+        assertThat(revokedTokens()).containsExactly("late-refresh");
+        // The cancelled attempt does not overwrite what the app shows.
+        assertThat(service.status(alice, true).lastAttempt()).isNull();
+        assertThat(service.status(alice, true).inProgress()).isFalse();
+    }
+
+    @Test
+    void aNewerAttemptMakesTheOlderCallbackInvalid() throws Exception {
+        ChatGptConnectionService.ConnectStart first = service.start(alice, false);
+        Map<String, String> q1 = query(openConnectLink(first));
+        ChatGptConnectionService.ConnectStart second = service.start(alice, false);
+        Map<String, String> q2 = query(openConnectLink(second));
+        assertThat(service.callback(Map.of("code", "c1", "state", q1.get("state"), "client_id", ISSUED)).status()).isEqualTo(400);
+        assertThat(tokenRequests()).isZero();
+        idTokenNonce = q2.get("nonce");
+        assertThat(service.callback(Map.of("code", "c2", "state", q2.get("state"), "client_id", ISSUED)).status()).isEqualTo(200);
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.CONNECTED);
+    }
+
+    @Test
+    void duplicateConcurrentCallbacksExchangeTheCodeOnce() throws Exception {
+        ChatGptConnectionService.ConnectStart start = service.start(alice, false);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        Map<String, String> params = Map.of("code", "auth-code", "state", q.get("state"), "client_id", ISSUED);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        List<Future<ChatGptCallbackServer.Page>> pages = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            pages.add(pool.submit(() -> service.callback(params)));
+        }
+        int ok = 0;
+        for (Future<ChatGptCallbackServer.Page> f : pages) {
+            ok += f.get(10, TimeUnit.SECONDS).status() == 200 ? 1 : 0;
+        }
+        pool.shutdown();
+        assertThat(ok).isEqualTo(1);
+        assertThat(tokenRequests()).isEqualTo(1);
+    }
+
+    @Test
+    void disconnectWaitsForARefreshInProgressAndRevokesTheRotatedToken() throws Exception {
+        connect(alice);
+        clock.advance(Duration.ofMinutes(59));
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        blockToken("refresh_token", entered, release, "access-rotated", "refresh-rotated");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Future<SubscriptionContext.Credential> inFlight = pool.submit(() -> service.credentialFor(alice));
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        Future<ChatGptConnectionService.Disconnected> disconnect = pool.submit(() -> service.disconnect(alice, false));
+        Thread.sleep(200);
+        assertThat(disconnect.isDone()).as("disconnect waits for the refresh").isFalse();
+        release.countDown();
+        assertThat(inFlight.get(10, TimeUnit.SECONDS).accessToken()).isEqualTo("access-rotated");
+        assertThat(disconnect.get(10, TimeUnit.SECONDS).revoked()).isTrue();
+        pool.shutdown();
+        // The token revoked is the latest one: the rotated refresh token, not the one read before the refresh.
+        assertThat(revokedTokens()).containsExactly("refresh-rotated");
+        assertThat(db.get(alice).getRefreshToken()).isNull();
+        assertThatThrownBy(() -> service.credentialFor(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-not-connected"));
+    }
+
+    @Test
+    void switchingAccountKeepsTheCurrentConnectionUntilTheNewOneIsValidated() throws Exception {
+        connect(alice);
+        // Start "use another account": a new registration, but the current connection stays usable.
+        ChatGptConnectionService.ConnectStart start = service.start(alice, true);
+        Map<String, String> q = query(openConnectLink(start));
+        assertThat(q.get("client_id")).isEqualTo("dynamic_agent_client");
+        assertThat(q).doesNotContainKey("id_token_hint").doesNotContainKey("login_hint");
+        assertThat(db.get(alice).getClientId()).isEqualTo(ISSUED);
+        assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-1");
+        assertThat(service.status(alice, true).status()).isEqualTo("CONNECTED");
+
+        // Cancelled in the browser: nothing changes.
+        assertThat(service.callback(Map.of("error", "access_denied", "state", q.get("state"))).status()).isEqualTo(200);
+        assertThat(db.get(alice).getClientId()).isEqualTo(ISSUED);
+        assertThat(db.get(alice).getRefreshToken()).isEqualTo("refresh-1");
+        assertThat(revokedTokens()).isEmpty();
+
+        // Completed with another account: replaced, and the previous session is revoked.
+        start = service.start(alice, true);
+        q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        idTokenSubject = "second-sub";
+        idTokenAudience = "oaiapp_second";
+        CountDownLatch go = new CountDownLatch(0);
+        blockToken("authorization_code", new CountDownLatch(1), go, "access-second", "refresh-second");
+        assertThat(service.callback(Map.of("code", "c", "state", q.get("state"), "client_id", "oaiapp_second")).status())
+                .isEqualTo(200);
+        ChatGptConnection c = db.get(alice);
+        assertThat(c.getClientId()).isEqualTo("oaiapp_second");
+        assertThat(c.getSubject()).isEqualTo("second-sub");
+        assertThat(c.getRefreshToken()).isEqualTo("refresh-second");
+        assertThat(c.getStatus()).isEqualTo(ChatGptConnection.Status.CONNECTED);
+        RecordedRequest revoke = requests.stream().filter(r -> "/oauth/revoke".equals(r.getPath())).findFirst().orElseThrow();
+        assertThat(form(revoke).get("token")).isEqualTo("refresh-1");
+        assertThat(form(revoke).get("client_id")).isEqualTo(ISSUED);
+    }
+
+    @Test
+    void failedAccountSwitchLeavesTheCurrentConnectionIntact() throws Exception {
+        connect(alice);
+        ChatGptConnectionService.ConnectStart start = service.start(alice, true);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = "wrong-nonce";
+        idTokenAudience = "oaiapp_second";
+        blockToken("authorization_code", new CountDownLatch(1), new CountDownLatch(0), "access-unused", "refresh-unused");
+        assertThat(service.callback(Map.of("code", "c", "state", q.get("state"), "client_id", "oaiapp_second")).status())
+                .isEqualTo(400);
+        ChatGptConnection c = db.get(alice);
+        assertThat(c.getClientId()).isEqualTo(ISSUED);
+        assertThat(c.getSubject()).isEqualTo(SUB);
+        assertThat(c.getRefreshToken()).isEqualTo("refresh-1");
+        assertThat(c.getStatus()).isEqualTo(ChatGptConnection.Status.CONNECTED);
+        // The unused session created by the failed attempt is revoked; the current one is not.
+        assertThat(revokedTokens()).containsExactly("refresh-unused");
+        assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-1");
+    }
+
+    // ------------------------------------------------------------------ plan scope (regression)
+
+    @Test
+    void planUsageIsTakenFromTheTokenResponseNotTheCallback() throws Exception {
+        grantedScope = "openid profile email offline_access resource.invoke";
+        ChatGptConnectionService.ConnectStart start = service.start(alice, false);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        // The callback claims the plan scope; the token endpoint did not grant it.
+        assertThat(service.callback(Map.of("code", "c", "state", q.get("state"), "client_id", ISSUED,
+                "scope", PLAN_SCOPES)).status()).isEqualTo(200);
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.PLAN_USAGE_DISABLED);
+        assertThat(service.status(alice, true).lastAttempt().outcome()).isEqualTo("PLAN_USAGE_DISABLED");
+        assertThat(requests.stream().noneMatch(r -> "/v1/models".equals(r.getPath()))).isTrue();
+    }
+
+    @Test
+    void tokenResponseWithoutScopeDoesNotAuthorizePlanUsage() throws Exception {
+        ChatGptConnectionService.ConnectStart start = service.start(alice, false);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        String id = idToken();
+        tokenOverride = r -> json("{\"access_token\":\"a\",\"refresh_token\":\"r\",\"id_token\":\"" + id
+                + "\",\"expires_in\":3600}");
+        service.callback(Map.of("code", "c", "state", q.get("state"), "client_id", ISSUED, "scope", PLAN_SCOPES));
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.PLAN_USAGE_DISABLED);
+        assertThatThrownBy(() -> service.credentialFor(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-plan-usage-disabled"));
+    }
+
+    // ------------------------------------------------------------------ verification (regression)
+
+    @Test
+    void notEligibleAccountIsNeverShownAsUsable() throws Exception {
+        modelsOverride = r -> new MockResponse().setResponseCode(403).setHeader("Content-Type", "application/json")
+                .setBody("{\"error\":{\"code\":\"subscription_sharing_user_not_eligible\",\"message\":\"x\"}}");
+        connect(alice);
+        ChatGptConnectionService.Status st = service.status(alice, true);
+        assertThat(st.status()).isEqualTo("NOT_ELIGIBLE");
+        assertThat(st.model()).isNull();
+        assertThat(st.lastAttempt().outcome()).isEqualTo("NOT_ELIGIBLE");
+        assertThat(st.lastAttempt().code()).isEqualTo("chatgpt-not-eligible");
+        assertThat(st.lastErrorCode()).isEqualTo("chatgpt-not-eligible");
+        assertThatThrownBy(() -> service.checkUsable(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-not-eligible"));
+        assertThatThrownBy(() -> service.credentialFor(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-not-eligible"));
+        assertThatThrownBy(() -> service.recheck(alice, true))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-not-eligible"));
+        // Once OpenAI allows the account, "Try again" makes it usable.
+        modelsOverride = null;
+        assertThat(service.recheck(alice, true).status()).isEqualTo("CONNECTED");
+        assertThat(service.credentialFor(alice).model()).isEqualTo("gpt-plan-b");
+    }
+
+    @Test
+    void unavailableModelListLeavesTheConnectionUnverifiedUntilItLoads() throws Exception {
+        modelsOverride = r -> new MockResponse().setResponseCode(503);
+        connect(alice);
+        ChatGptConnectionService.Status st = service.status(alice, true);
+        assertThat(st.status()).isEqualTo("UNVERIFIED");
+        assertThat(st.model()).isNull();
+        assertThat(st.lastAttempt().code()).isEqualTo("chatgpt-models-unavailable");
+        assertThatThrownBy(() -> service.credentialFor(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-models-unavailable"));
+        assertThatThrownBy(() -> service.models(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-models-unavailable"));
+        modelsOverride = null;
+        // The next AI request checks again and proceeds.
+        assertThat(service.credentialFor(alice).model()).isEqualTo("gpt-plan-b");
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.CONNECTED);
+        assertThat(db.get(alice).getLastErrorCode()).isNull();
+    }
+
+    @Test
+    void emptyModelListIsNotUsable() throws Exception {
+        modelsOverride = r -> json("{\"models\":[{\"slug\":\"hidden\",\"visibility\":\"hide\"}]}");
+        connect(alice);
+        assertThat(service.status(alice, true).status()).isEqualTo("UNVERIFIED");
+        assertThatThrownBy(() -> service.credentialFor(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-no-model"));
+    }
+
+    @Test
+    void refreshNeverPromotesAnUnverifiedConnection() throws Exception {
+        modelsOverride = r -> new MockResponse().setResponseCode(503);
+        connect(alice);
+        clock.advance(Duration.ofMinutes(59));
+        assertThatThrownBy(() -> service.credentialFor(alice))
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo("chatgpt-models-unavailable"));
+        assertThat(db.get(alice).getRefreshToken()).isEqualTo("refresh-2");
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.UNVERIFIED);
     }
 
     static final class MutableClock extends Clock {

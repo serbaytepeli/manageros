@@ -44,6 +44,7 @@ services:
       MANAGEROS_OPENAI_BASE_URL: ${MANAGEROS_OPENAI_BASE_URL:-https://api.openai.com}
       # chatgpt_subscription: no key here. Each request carries the manager's own ChatGPT plan token from core.
       MANAGEROS_CHATGPT_TIMEOUT: ${MANAGEROS_CHATGPT_TIMEOUT:-PT80S}
+      MANAGEROS_CHATGPT_IDLE_TIMEOUT: ${MANAGEROS_CHATGPT_IDLE_TIMEOUT:-PT30S}
     networks: [backend]
     # No published port: reachable only by the core service.
 

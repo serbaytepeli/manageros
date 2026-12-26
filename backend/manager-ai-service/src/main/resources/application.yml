@@ -66,4 +66,7 @@ manageros:
     chatgpt:
       # Plan usage needs no API key: the core service forwards each manager's own Sign in with ChatGPT token.
       base-url: ${MANAGEROS_CHATGPT_API_BASE_URL:https://api.openai.com}
+      # Total deadline per AI request (must stay below core's MANAGEROS_AI_READ_TIMEOUT, default 90 s) and the
+      # longest silence allowed once the response stream is open.
       timeout: ${MANAGEROS_CHATGPT_TIMEOUT:PT80S}
+      idle-timeout: ${MANAGEROS_CHATGPT_IDLE_TIMEOUT:PT30S}

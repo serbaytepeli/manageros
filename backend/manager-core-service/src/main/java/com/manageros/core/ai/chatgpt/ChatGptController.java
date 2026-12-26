@@ -55,6 +55,13 @@ public class ChatGptController {
         return service.start(ownerId, request != null && Boolean.TRUE.equals(request.newAccount()));
     }
 
+    @PostMapping("/recheck")
+    @Operation(summary = "Check the connected account again (model list and eligibility) and return the status")
+    public ChatGptConnectionService.Status recheck() {
+        requireProvider();
+        return service.recheck(CurrentUser.id(), true);
+    }
+
     @GetMapping("/models")
     @Operation(summary = "Models available to the connected ChatGPT account")
     public ChatGptConnectionService.Models models() {

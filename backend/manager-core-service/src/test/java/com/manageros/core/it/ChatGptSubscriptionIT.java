@@ -199,6 +199,25 @@ class ChatGptSubscriptionIT extends IntegrationTestBase {
         AI_STATUS.put("/internal/v1/refine", 403);
         JsonNode ineligible = call(post("/api/v1/ai/refine", alice, Map.of("text", "Üçüncü metin.", "instruction", "MORE_CONCISE")), 403);
         assertThat(ineligible.path("code").asString()).isEqualTo("chatgpt-not-eligible");
+        // From then on the connection is shown as not eligible (not usable) and requests stop before the AI service.
+        JsonNode afterIneligible = call(get("/api/v1/ai/chatgpt", alice), 200);
+        assertThat(afterIneligible.path("status").asString()).isEqualTo("NOT_ELIGIBLE");
+        assertThat(afterIneligible.path("model").isNull()).isTrue();
+        long beforeBlocked = AI_REQUESTS.size();
+        assertThat(call(post("/api/v1/ai/refine", alice, Map.of("text", "Dördüncü metin.", "instruction", "MORE_CONCISE")), 403)
+                .path("code").asString()).isEqualTo("chatgpt-not-eligible");
+        assertThat(AI_REQUESTS.size()).isEqualTo(beforeBlocked);
+        // "Try again" re-reads the model list; the mock account is eligible again.
+        JsonNode rechecked = call(post("/api/v1/ai/chatgpt/recheck", alice, Map.of()), 200);
+        assertThat(rechecked.path("status").asString()).isEqualTo("CONNECTED");
+
+        // A stalled ChatGPT stream reaches the app as a timeout with its own code.
+        AI_RESPONSES.put("/internal/v1/refine", """
+                {"type":"about:blank","status":504,"code":"chatgpt-timeout","detail":"slow"}""");
+        AI_STATUS.put("/internal/v1/refine", 504);
+        assertThat(call(post("/api/v1/ai/refine", alice, Map.of("text", "Beşinci metin.", "instruction", "MORE_CONCISE")), 504)
+                .path("code").asString()).isEqualTo("chatgpt-timeout");
+        assertThat(call(get("/api/v1/ai/chatgpt", alice), 200).path("status").asString()).isEqualTo("CONNECTED");
 
         // Models and disconnect.
         JsonNode models = call(get("/api/v1/ai/chatgpt/models", alice), 200);

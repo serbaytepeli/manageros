@@ -113,17 +113,25 @@ public class AiGateway {
         }
         long start = System.nanoTime();
         boolean subscription = !SPEECH_FEATURE.equals(feature) && isChatGptSubscription(providerInfo());
+        SubscriptionContext.Credential credential = null;
         try {
-            T result = subscription ? SubscriptionContext.with(chatGpt.credentialFor(ownerId), call) : call.get();
-            usage.record(ownerId, feature, usageOf.apply(result), "SUCCESS", elapsed(start));
+            T result;
             if (subscription) {
-                chatGpt.onAiSuccess(ownerId);
+                credential = chatGpt.credentialFor(ownerId);
+                result = SubscriptionContext.with(credential, call);
+            } else {
+                result = call.get();
+            }
+            usage.record(ownerId, feature, usageOf.apply(result), "SUCCESS", elapsed(start));
+            if (credential != null) {
+                chatGpt.onAiSuccess(ownerId, credential.accessToken());
             }
             return result;
         } catch (ApiException e) {
             usage.record(ownerId, feature, null, e.getCode().contains("timeout") ? "TIMEOUT" : "FAILED", elapsed(start));
-            if (subscription && e.getCode().startsWith("chatgpt-")) {
-                chatGpt.onAiError(ownerId, e.getCode());
+            if (credential != null && e.getCode().startsWith("chatgpt-")) {
+                // Tied to the token this request used, so a late failure cannot mark a newer connection.
+                chatGpt.onAiError(ownerId, e.getCode(), credential.accessToken());
             }
             throw e;
         } finally {

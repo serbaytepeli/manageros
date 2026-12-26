@@ -19,7 +19,11 @@ import java.util.stream.Collectors;
 @Table(name = "chatgpt_connections")
 public class ChatGptConnection extends OwnedEntity {
 
-    public enum Status { NOT_CONNECTED, CONNECTED, REAUTH_REQUIRED, PLAN_USAGE_DISABLED }
+    /**
+     * Only {@code CONNECTED} is usable for AI requests. {@code UNVERIFIED}: signed in with plan usage granted, but
+     * the model list could not be read yet. {@code NOT_ELIGIBLE}: OpenAI said this account cannot use its plan here.
+     */
+    public enum Status { NOT_CONNECTED, CONNECTED, REAUTH_REQUIRED, PLAN_USAGE_DISABLED, NOT_ELIGIBLE, UNVERIFIED }
 
     @Column(name = "ext_agent_host_id", nullable = false, updatable = false)
     private String extAgentHostId;
@@ -77,8 +81,9 @@ public class ChatGptConnection extends OwnedEntity {
         this.status = Status.NOT_CONNECTED;
     }
 
+    /** Stores a newly validated token set. {@code status} reflects the granted scopes and the model-list check. */
     public void connect(String clientId, String subject, String email, String idToken, String accessToken,
-                        String refreshToken, Instant accessExpiresAt, String scopes, boolean planUsage, Instant now) {
+                        String refreshToken, Instant accessExpiresAt, String scopes, Status status, Instant now) {
         this.clientId = clientId;
         this.subject = subject;
         this.email = email;
@@ -87,7 +92,7 @@ public class ChatGptConnection extends OwnedEntity {
         this.refreshToken = refreshToken;
         this.accessExpiresAt = accessExpiresAt;
         this.scopes = scopes;
-        this.status = planUsage ? Status.CONNECTED : Status.PLAN_USAGE_DISABLED;
+        this.status = status;
         this.connectedAt = now;
         this.lastErrorCode = null;
         this.lastErrorAt = null;
@@ -103,7 +108,33 @@ public class ChatGptConnection extends OwnedEntity {
         if (scopes != null && !scopes.isBlank()) {
             this.scopes = scopes;
         }
-        this.status = planUsage ? Status.CONNECTED : Status.PLAN_USAGE_DISABLED;
+        if (!planUsage) {
+            this.status = Status.PLAN_USAGE_DISABLED;
+        } else if (this.status == Status.PLAN_USAGE_DISABLED) {
+            this.status = Status.UNVERIFIED;
+        }
+        // A refresh never promotes UNVERIFIED or NOT_ELIGIBLE to CONNECTED: only a model-list check does.
+    }
+
+    /** The model list was read with this token set: the connection is usable with {@code model}. */
+    public void verified(String model) {
+        this.model = model;
+        this.status = Status.CONNECTED;
+        clearError();
+    }
+
+    public void notEligible(Instant now) {
+        this.status = Status.NOT_ELIGIBLE;
+        recordError("chatgpt-not-eligible", now);
+    }
+
+    public void unverified(String code, Instant now) {
+        this.status = Status.UNVERIFIED;
+        recordError(code, now);
+    }
+
+    public boolean hasTokens() {
+        return refreshToken != null;
     }
 
     /** The refresh token is no longer usable: drop tokens, keep the account mapping for re-authorization. */

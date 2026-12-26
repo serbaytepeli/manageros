@@ -25,6 +25,8 @@ public final class SubscriptionErrors {
     public static final String UNSUPPORTED = "chatgpt-unsupported";
     /** The response stream ended before {@code response.completed}. */
     public static final String INTERRUPTED = "chatgpt-stream-interrupted";
+    /** ChatGPT did not answer, or the stream went silent, within the configured time. */
+    public static final String TIMEOUT = "chatgpt-timeout";
 
     private SubscriptionErrors() {
     }
@@ -32,6 +34,12 @@ public final class SubscriptionErrors {
     public static AiServiceException notConnected() {
         return new AiServiceException(HttpStatus.CONFLICT, NOT_CONNECTED,
                 "ChatGPT is not connected for this account. Connect it in Settings.");
+    }
+
+    public static AiServiceException timeout(boolean streamStarted) {
+        return new AiServiceException(HttpStatus.GATEWAY_TIMEOUT, TIMEOUT, streamStarted
+                ? "ChatGPT stopped responding before the answer was complete; try again"
+                : "ChatGPT did not respond in time; try again");
     }
 
     /**

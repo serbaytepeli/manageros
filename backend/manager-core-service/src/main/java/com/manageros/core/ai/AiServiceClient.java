@@ -164,6 +164,10 @@ public class AiServiceClient {
             case "chatgpt-unsupported" -> new ApiException(HttpStatus.BAD_REQUEST, code,
                     "The selected ChatGPT model or feature is not available for plan usage");
             case "chatgpt-unavailable" -> new ServiceUnavailableException(code, "ChatGPT plan usage is temporarily unavailable");
+            case "chatgpt-timeout" -> new ApiException(HttpStatus.GATEWAY_TIMEOUT, code,
+                    "ChatGPT did not respond in time; try again");
+            case "chatgpt-stream-interrupted" -> new ApiException(HttpStatus.BAD_GATEWAY, code,
+                    "The ChatGPT response was interrupted; try again");
             default -> new ApiException(status.is5xxServerError() ? HttpStatus.BAD_GATEWAY : HttpStatus.BAD_REQUEST, code,
                     "ChatGPT could not process the request");
         };

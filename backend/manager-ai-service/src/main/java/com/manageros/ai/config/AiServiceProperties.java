@@ -37,7 +37,7 @@ public record AiServiceProperties(
         maxBodyBytes = maxBodyBytes <= 0 ? 16L * 1024 * 1024 : maxBodyBytes;
         anthropic = anthropic == null ? new Anthropic(null, null, null, 0, null, true) : anthropic;
         openai = openai == null ? new OpenAi(null, null, null, null, null) : openai;
-        chatgpt = chatgpt == null ? new ChatGpt(null, null) : chatgpt;
+        chatgpt = chatgpt == null ? new ChatGpt(null, null, null) : chatgpt;
         if (!java.util.Set.of(DETERMINISTIC, ANTHROPIC, OPENAI, CHATGPT_SUBSCRIPTION).contains(provider)) {
             throw new IllegalStateException("Unsupported manageros.ai.provider: " + provider);
         }
@@ -75,10 +75,20 @@ public record AiServiceProperties(
      * ChatGPT plan usage ("Sign in with ChatGPT"). No API key: every request carries the calling manager's own
      * OAuth access token. {@code baseUrl} is configurable only so tests can point at a mock server.
      */
-    public record ChatGpt(String baseUrl, Duration timeout) {
+    /**
+     * @param timeout     total deadline for one AI request to ChatGPT, retries included (headers and stream); must
+     *                    stay below the core service's read timeout
+     * @param idleTimeout longest silence allowed while the response stream is open
+     */
+    public record ChatGpt(String baseUrl, Duration timeout, Duration idleTimeout) {
         public ChatGpt {
             baseUrl = baseUrl == null || baseUrl.isBlank() ? "https://api.openai.com" : baseUrl.replaceAll("/+$", "");
-            timeout = timeout == null ? Duration.ofSeconds(80) : timeout;
+            timeout = timeout == null || timeout.isNegative() || timeout.isZero() ? Duration.ofSeconds(80) : timeout;
+            idleTimeout = idleTimeout == null || idleTimeout.isNegative() || idleTimeout.isZero()
+                    ? Duration.ofSeconds(30) : idleTimeout;
+            if (idleTimeout.compareTo(timeout) > 0) {
+                idleTimeout = timeout;
+            }
         }
     }
 }

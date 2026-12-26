@@ -159,6 +159,7 @@ export const aiApi = {
 export const chatGptApi = {
   status: () => r<ChatGptStatus>('/api/v1/ai/chatgpt'),
   connect: (newAccount = false) => r<ChatGptConnectStart>('/api/v1/ai/chatgpt/connect', { method: 'POST', body: { newAccount } }),
+  recheck: () => r<ChatGptStatus>('/api/v1/ai/chatgpt/recheck', { method: 'POST' }),
   models: () => r<ChatGptModels>('/api/v1/ai/chatgpt/models'),
   selectModel: (model: string) => r<ChatGptModels>('/api/v1/ai/chatgpt/model', { method: 'PUT', body: { model } }),
   disconnect: (forgetAccount = false) =>

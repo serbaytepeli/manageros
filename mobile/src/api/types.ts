@@ -187,13 +187,19 @@ export interface AiStatus {
   processingDestination: string; consentRequired: boolean; consentGranted: boolean; speechAvailable: boolean;
   speechExternal: boolean; speechSimulated: boolean;
 }
-export type ChatGptConnectionStatus = 'NOT_CONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED' | 'PLAN_USAGE_DISABLED';
+/** Only CONNECTED is usable. UNVERIFIED: signed in, but the model list could not be read yet. */
+export type ChatGptConnectionStatus =
+  | 'NOT_CONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED' | 'PLAN_USAGE_DISABLED' | 'NOT_ELIGIBLE' | 'UNVERIFIED';
+export type ChatGptAttemptOutcome =
+  | 'PENDING' | 'COMPLETING' | 'CONNECTED' | 'UNVERIFIED' | 'NOT_ELIGIBLE' | 'PLAN_USAGE_DISABLED' | 'DENIED' | 'FAILED' | 'EXPIRED';
 /** The signed-in manager's own ChatGPT plan connection (Sign in with ChatGPT). Never contains tokens. */
 export interface ChatGptStatus {
   providerActive: boolean; status: ChatGptConnectionStatus; email: string | null; model: string | null;
   connectedAt: Instant | null; lastErrorCode: string | null; lastErrorAt: Instant | null;
   pending: { connectUrl: string; expiresAt: Instant } | null;
-  lastAttempt: { outcome: 'PENDING' | 'CONNECTED' | 'DENIED' | 'FAILED' | 'EXPIRED' | 'PLAN_USAGE_DISABLED'; code: string | null; at: Instant } | null;
+  lastAttempt: { outcome: ChatGptAttemptOutcome; code: string | null; at: Instant } | null;
+  /** A sign-in is waiting for the browser or its tokens are being validated: keep polling. */
+  inProgress: boolean;
 }
 export interface ChatGptConnectStart { connectUrl: string; expiresAt: Instant; callbackPort: number }
 export interface ChatGptModels { models: { slug: string; displayName: string }[]; selected: string | null }

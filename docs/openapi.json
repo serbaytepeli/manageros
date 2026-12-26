@@ -2780,6 +2780,9 @@
           "email": {
             "type": "string"
           },
+          "inProgress": {
+            "type": "boolean"
+          },
           "lastAttempt": {
             "$ref": "#/components/schemas/Attempt"
           },
@@ -4302,6 +4305,27 @@
           }
         },
         "summary": "Models available to the connected ChatGPT account",
+        "tags": [
+          "ChatGPT plan"
+        ]
+      }
+    },
+    "/api/v1/ai/chatgpt/recheck": {
+      "post": {
+        "operationId": "recheck",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Check the connected account again (model list and eligibility) and return the status",
         "tags": [
           "ChatGPT plan"
         ]

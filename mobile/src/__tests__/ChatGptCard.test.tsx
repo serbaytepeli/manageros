@@ -1,9 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert, Linking } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, AppState, Linking } from 'react-native';
 
 import '../i18n';
-import { chatGptApi } from '../api/endpoints';
+import { aiApi, chatGptApi } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { queryClient } from '../api/queries';
 import type { ChatGptStatus } from '../api/types';
@@ -13,15 +13,19 @@ import { CHATGPT_USAGE_URL } from '../settings/chatgpt';
 import { useSession } from '../stores/session';
 
 jest.mock('../api/endpoints', () => ({
-  chatGptApi: { status: jest.fn(), connect: jest.fn(), models: jest.fn(), selectModel: jest.fn(), disconnect: jest.fn() },
+  chatGptApi: { status: jest.fn(), connect: jest.fn(), recheck: jest.fn(), models: jest.fn(), selectModel: jest.fn(), disconnect: jest.fn() },
+  aiApi: { status: jest.fn() },
 }));
 
 const api = chatGptApi as jest.Mocked<typeof chatGptApi>;
+const ai = aiApi as jest.Mocked<typeof aiApi>;
+const PENDING = { connectUrl: 'http://127.0.0.1:1455/connect/abc', expiresAt: '2026-12-26T10:10:00Z' };
+const AT = '2026-12-26T10:00:00Z';
 
 function status(overrides: Partial<ChatGptStatus> = {}): ChatGptStatus {
   return {
     providerActive: true, status: 'NOT_CONNECTED', email: null, model: null, connectedAt: null, lastErrorCode: null,
-    lastErrorAt: null, pending: null, lastAttempt: null, ...overrides,
+    lastErrorAt: null, pending: null, lastAttempt: null, inProgress: false, ...overrides,
   };
 }
 
@@ -45,6 +49,9 @@ describe('ChatGPT plan settings', () => {
     api.models.mockResolvedValue(MODELS);
   });
 
+  // Cached queries keep a garbage-collection timer that would hold Jest open after the last test.
+  afterEach(() => queryClient.clear());
+
   it('starts Sign in with ChatGPT and shows the link to open on the Mac', async () => {
     api.status.mockResolvedValueOnce(status());
     await renderCard();
@@ -52,7 +59,7 @@ describe('ChatGPT plan settings', () => {
     expect(screen.getByText(/Ücretli API anahtarı gerekmez/)).toBeTruthy();
 
     api.connect.mockResolvedValue({ connectUrl: 'http://127.0.0.1:1455/connect/abc', expiresAt: '2026-12-26T10:10:00Z', callbackPort: 1455 });
-    api.status.mockResolvedValue(status({ pending: { connectUrl: 'http://127.0.0.1:1455/connect/abc', expiresAt: '2026-12-26T10:10:00Z' } }));
+    api.status.mockResolvedValue(status({ pending: PENDING, inProgress: true }));
     await fireEvent.press(screen.getByTestId('chatgpt-connect'));
     expect(api.connect).toHaveBeenCalledWith(false);
     expect(await screen.findByTestId('chatgpt-connect-url')).toHaveTextContent('http://127.0.0.1:1455/connect/abc');
@@ -132,11 +139,163 @@ describe('ChatGPT plan settings', () => {
     expect(openURL).toHaveBeenCalledWith(CHATGPT_USAGE_URL);
   });
 
-  it('labels AI composers when the ChatGPT plan is used', async () => {
-    const shown = await render(<ChatGptPlanBadge active />);
-    expect(screen.getByTestId('chatgpt-plan-badge')).toHaveTextContent('ChatGPT planı kullanılıyor');
+  it('labels AI composers only while the ChatGPT plan is actually usable', async () => {
+    ai.status.mockResolvedValue({ provider: 'chatgpt_subscription' } as Awaited<ReturnType<typeof aiApi.status>>);
+    api.status.mockResolvedValue(CONNECTED);
+    const shown = await render(<QueryClientProvider client={queryClient}><ChatGptPlanBadge /></QueryClientProvider>);
+    expect(await screen.findByTestId('chatgpt-plan-badge')).toHaveTextContent('ChatGPT planı kullanılıyor');
     await shown.unmount();
-    await render(<ChatGptPlanBadge active={false} />);
+
+    queryClient.clear();
+    api.status.mockResolvedValue(status({ status: 'NOT_ELIGIBLE', email: 'manager@example.test', lastErrorCode: 'chatgpt-not-eligible' }));
+    const failed = await render(<QueryClientProvider client={queryClient}><ChatGptPlanBadge /></QueryClientProvider>);
+    expect(await screen.findByTestId('chatgpt-plan-unavailable')).toBeTruthy();
     expect(screen.queryByTestId('chatgpt-plan-badge')).toBeNull();
+    await failed.unmount();
+
+    queryClient.clear();
+    ai.status.mockResolvedValue({ provider: 'deterministic' } as Awaited<ReturnType<typeof aiApi.status>>);
+    await render(<QueryClientProvider client={queryClient}><ChatGptPlanBadge /></QueryClientProvider>);
+    await waitFor(() => expect(ai.status).toHaveBeenCalled());
+    expect(screen.queryByTestId('chatgpt-plan-badge')).toBeNull();
+    expect(api.status).toHaveBeenCalledTimes(2);
+  });
+
+  describe('while a sign-in completes', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    const tick = async () => act(async () => { await jest.advanceTimersByTimeAsync(2100); });
+
+    it('keeps polling through token validation and shows the result by itself', async () => {
+      api.status
+        .mockResolvedValueOnce(status({ pending: PENDING, inProgress: true, lastAttempt: { outcome: 'PENDING', code: null, at: AT } }))
+        // The callback arrived: the link is gone but the tokens are still being validated.
+        .mockResolvedValueOnce(status({ inProgress: true, lastAttempt: { outcome: 'COMPLETING', code: null, at: AT } }))
+        .mockResolvedValue({ ...CONNECTED, lastAttempt: { outcome: 'CONNECTED', code: null, at: AT } });
+      await renderCard();
+      expect(await screen.findByTestId('chatgpt-waiting')).toBeTruthy();
+      expect(screen.getByTestId('chatgpt-connect-url')).toBeTruthy();
+
+      await tick();
+      expect(await screen.findByTestId('chatgpt-completing')).toHaveTextContent(/doğrulanıyor/);
+      expect(screen.queryByTestId('chatgpt-connect-url')).toBeNull();
+      expect(screen.queryByTestId('chatgpt-attempt-error')).toBeNull();
+      expect(screen.queryByTestId('chatgpt-connect')).toBeNull();
+
+      await tick();
+      expect(await screen.findByTestId('chatgpt-connected-now')).toHaveTextContent('ChatGPT planınız bağlandı.');
+      expect(screen.getByTestId('chatgpt-using-plan')).toBeTruthy();
+      expect(screen.queryByTestId('chatgpt-completing')).toBeNull();
+
+      // Finished: polling stops.
+      const calls = api.status.mock.calls.length;
+      await tick();
+      await tick();
+      expect(api.status.mock.calls.length).toBe(calls);
+    });
+
+    it('shows a failed sign-in automatically and offers to start again', async () => {
+      api.status
+        .mockResolvedValueOnce(status({ inProgress: true, lastAttempt: { outcome: 'COMPLETING', code: null, at: AT } }))
+        .mockResolvedValue(status({ lastAttempt: { outcome: 'FAILED', code: 'chatgpt-invalid-identity', at: AT } }));
+      await renderCard();
+      expect(await screen.findByTestId('chatgpt-completing')).toBeTruthy();
+      await tick();
+      expect(await screen.findByTestId('chatgpt-attempt-error')).toHaveTextContent('ChatGPT kimliği doğrulanamadı. Tekrar deneyin.');
+      expect(screen.getByTestId('chatgpt-connect')).toBeTruthy();
+      expect(screen.queryByTestId('chatgpt-using-plan')).toBeNull();
+    });
+
+    it('reports a not-eligible account at the end of the sign-in, never as usable', async () => {
+      api.status
+        .mockResolvedValueOnce(status({ inProgress: true, lastAttempt: { outcome: 'COMPLETING', code: null, at: AT } }))
+        .mockResolvedValue(status({ status: 'NOT_ELIGIBLE', email: 'manager@example.test', lastErrorCode: 'chatgpt-not-eligible',
+          lastAttempt: { outcome: 'NOT_ELIGIBLE', code: 'chatgpt-not-eligible', at: AT } }));
+      await renderCard();
+      await tick();
+      expect(await screen.findByTestId('chatgpt-not-eligible')).toHaveTextContent(/kullanamıyor/);
+      expect(screen.queryByTestId('chatgpt-using-plan')).toBeNull();
+      expect(screen.queryByTestId('chatgpt-connected-now')).toBeNull();
+      expect(api.models).not.toHaveBeenCalled();
+    });
+  });
+
+  it('starts polling right after Continue is tapped', async () => {
+    api.status.mockResolvedValueOnce(status());
+    await renderCard();
+    await screen.findByTestId('chatgpt-connect');
+    api.connect.mockResolvedValue({ connectUrl: PENDING.connectUrl, expiresAt: PENDING.expiresAt, callbackPort: 1455 });
+    // Even if the next status fetch is slow, the link and the waiting state are shown from the connect response.
+    api.status.mockImplementation(() => new Promise(() => undefined));
+    await fireEvent.press(screen.getByTestId('chatgpt-connect'));
+    expect(await screen.findByTestId('chatgpt-connect-url')).toHaveTextContent(PENDING.connectUrl);
+    expect(queryClient.getQueryData<ChatGptStatus>(['chatGpt'])?.inProgress).toBe(true);
+  });
+
+  it('checks again when the app returns to the foreground', async () => {
+    let onChange: ((state: string) => void) | undefined;
+    const original = AppState.addEventListener;
+    AppState.addEventListener = ((_type: string, handler: (state: string) => void) => {
+      onChange = handler;
+      return { remove: jest.fn() };
+    }) as unknown as typeof AppState.addEventListener;
+    try {
+      api.status.mockResolvedValue(status({ pending: PENDING, inProgress: true }));
+      const view = await renderCard();
+      await screen.findByTestId('chatgpt-waiting');
+      const calls = api.status.mock.calls.length;
+      api.status.mockResolvedValue({ ...CONNECTED, lastAttempt: { outcome: 'CONNECTED', code: null, at: AT } });
+      await act(async () => { onChange?.('active'); });
+      await waitFor(() => expect(api.status.mock.calls.length).toBeGreaterThan(calls));
+      expect(await screen.findByTestId('chatgpt-using-plan')).toBeTruthy();
+      await view.unmount();
+    } finally {
+      AppState.addEventListener = original;
+    }
+  });
+
+  it('explains an unverified connection and re-checks it', async () => {
+    api.status.mockResolvedValue(status({ status: 'UNVERIFIED', email: 'manager@example.test', lastErrorCode: 'chatgpt-models-unavailable' }));
+    await renderCard();
+    expect(await screen.findByTestId('chatgpt-unverified')).toBeTruthy();
+    expect(screen.getByTestId('chatgpt-last-error')).toHaveTextContent(/modelleri şu anda alınamadı/);
+    expect(screen.queryByTestId('chatgpt-using-plan')).toBeNull();
+    expect(screen.queryByTestId('chatgpt-connect')).toBeNull();
+    expect(api.models).not.toHaveBeenCalled();
+
+    api.recheck.mockResolvedValue(CONNECTED);
+    api.status.mockResolvedValue(CONNECTED);
+    await fireEvent.press(screen.getByTestId('chatgpt-recheck'));
+    await waitFor(() => expect(api.recheck).toHaveBeenCalled());
+    expect(await screen.findByTestId('chatgpt-using-plan')).toBeTruthy();
+  });
+
+  it('shows why a re-check failed', async () => {
+    api.status.mockResolvedValue(status({ status: 'NOT_ELIGIBLE', lastErrorCode: 'chatgpt-not-eligible' }));
+    await renderCard();
+    await screen.findByTestId('chatgpt-recheck');
+    api.recheck.mockRejectedValue(new ApiError(403, { code: 'chatgpt-not-eligible' }));
+    await fireEvent.press(screen.getByTestId('chatgpt-recheck'));
+    expect(await screen.findByText('Bu ChatGPT hesabı, planını üçüncü taraf uygulamalarda kullanmaya uygun değil.')).toBeTruthy();
+  });
+
+  it('switches account without disconnecting the current one first', async () => {
+    api.status.mockResolvedValue(CONNECTED);
+    await renderCard();
+    await screen.findByTestId('chatgpt-other-account');
+    alert.mockClear();
+    await fireEvent.press(screen.getByTestId('chatgpt-other-account'));
+    const [title, body, buttons] = alert.mock.calls[0] as [string, string, { text: string; onPress?: () => void }[]];
+    expect(title).toBe('Başka hesap kullan');
+    expect(body).toMatch(/mevcut bağlantınız kullanılmaya devam eder/);
+    api.connect.mockResolvedValue({ connectUrl: PENDING.connectUrl, expiresAt: PENDING.expiresAt, callbackPort: 1455 });
+    api.status.mockResolvedValue({ ...CONNECTED, pending: PENDING, inProgress: true });
+    await act(async () => { buttons.find((b) => b.text === 'ChatGPT ile devam et')!.onPress!(); });
+    await waitFor(() => expect(api.connect).toHaveBeenCalledWith(true));
+    expect(api.disconnect).not.toHaveBeenCalled();
+    // The current connection keeps working while the new sign-in is pending.
+    expect(await screen.findByTestId('chatgpt-connect-url')).toBeTruthy();
+    expect(screen.getByTestId('chatgpt-using-plan')).toBeTruthy();
   });
 });
