@@ -341,3 +341,20 @@ was used.
 
 Note: the mobile card suite now clears the React Query cache after each test. Otherwise a cached query's
 5-minute garbage-collection timer held Jest open after the last test.
+
+### Milestone 9.2: account switch requires a usable new account (26 December 2026)
+
+Before this fix, an account switch replaced the current connection, and revoked its token, even when the new
+account was not `CONNECTED`. Now the current connection is replaced only when the new account is fully usable.
+If the new account ends `PLAN_USAGE_DISABLED`, `NOT_ELIGIBLE` or `UNVERIFIED` (models unavailable or none
+listed), the current connection stays unchanged and only the new, unused session is revoked. The browser page
+and Settings show "account not switched" with the reason (`SWITCH_FAILED` plus the code). If there was no
+working connection to keep, the new account is stored with its real status, as before.
+
+| Check | Result |
+|---|---|
+| New regression tests | `switchToAnAccountThatIsNotUsableKeepsTheCurrentConnection`: one case each for plan usage disabled, not eligible, models unavailable and no model. `switchWithNothingUsableToKeepStoresTheNewAccountAsItIs`. Mobile: rejected-switch notice for each reason. |
+| Backend `test` | **AI service 261, core 58 passed** |
+| Backend `integrationTest` | **32 passed** |
+| Mobile `tsc` / `expo lint` / Jest | Clean / no problems / **20 suites, 198 tests passed** |
+| Real ChatGPT Plus account, physical iPhone | Not run here |

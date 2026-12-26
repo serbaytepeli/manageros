@@ -49,7 +49,7 @@ iPhone app ──HTTP (LAN, dev) / HTTPS (shared)──▶ core :8080 ──HMAC
 | Races | All changes to one account's connection run under a per-account lock. That lock also serializes refreshes of the rotating refresh token. Each sign-in attempt carries an epoch, and starting a new attempt or disconnecting moves it on. A callback for a cancelled or superseded attempt is refused. If its code was already being exchanged, nothing is stored and the new tokens are revoked. Each `state` is single-use even when the browser sends the callback twice at once. A late AI error is applied only if the connection still holds the token that request used. |
 | Refresh | Serialized per account. The rotated refresh token replaces the old one in the same update, and `scope` is omitted. Unusable refresh tokens (`invalid_grant`, `refresh_token_reused`, …) clear the tokens and ask you to sign in again. Network or 5xx failures keep the tokens. |
 | Disconnect | Under the account lock it waits for a refresh in progress, takes the **latest** refresh token, erases the tokens and cancels pending sign-ins. Then it revokes that token at the published revocation endpoint (3 attempts on temporary failures). The tokens are erased even if revocation cannot be confirmed; the app then tells you to remove ManagerOS in ChatGPT settings. The client ID and host ID are kept. |
-| Another account | "Use another account" starts a new registration but does **not** remove the current connection. That connection stays in use until the new account's sign-in is fully validated (ID token, scopes, model list). Only then is it replaced, and the previous session is revoked. A cancelled or failed switch leaves the current connection as it was. |
+| Another account | "Use another account" starts a new registration but does **not** remove the current connection. That connection stays in use until the new account's sign-in is fully validated: ID token, plan scope, and a model list that loads with at least one model, i.e. the new account would be `CONNECTED`. Only then is it replaced, and the previous session is revoked. If the new account ends up `PLAN_USAGE_DISABLED`, `NOT_ELIGIBLE` or `UNVERIFIED` (models unavailable or none listed), the current connection is kept unchanged, the new unused session is revoked, and the browser and Settings say the switch failed and why (`SWITCH_FAILED` with the reason code). A cancelled switch also changes nothing. |
 | Paid API | Never used. The plan client has no API key; errors are reported, not retried elsewhere. |
 
 The official guide stores credentials in a `0600` file under `~/.config`. ManagerOS keeps them in its own
@@ -135,6 +135,7 @@ revocation, JWKS, models, Responses). Override URLs exist for tests only.
 | 9 | Keep Settings open while signing in on the Mac | The card shows "Waiting…", then "verifying your ChatGPT account…", then the result (connected, not eligible, or an error) without any tap |
 | 10 | Start a sign-in, tap Disconnect, then finish the sign-in in the browser | The browser says it was cancelled; the app stays disconnected |
 | 11 | Use another account, then cancel it in the browser | The current account keeps working; nothing changes |
+| 12 | Use another account and sign in with an account that cannot use its plan (or decline plan usage) | "The account was not switched" with the reason; the current account keeps working |
 
 ## Errors you may see
 
@@ -181,7 +182,9 @@ revocation, JWKS, models, Responses). Override URLs exist for tests only.
       not stored);
     - a newer attempt invalidating an older callback, and duplicate concurrent callbacks (one exchange);
     - a disconnect waiting for a refresh in progress and revoking the rotated token;
-    - account switches that succeed, are cancelled or fail;
+    - account switches that succeed, are cancelled or fail, including a new account that is
+      `PLAN_USAGE_DISABLED`, `NOT_ELIGIBLE`, has no readable models or lists none (the current connection is
+      kept and only the new session is revoked);
     - late AI errors from an older token;
   - the plan scope taken from the token response only;
   - not-eligible, unavailable and empty model lists never being usable;
@@ -194,7 +197,7 @@ revocation, JWKS, models, Responses). Override URLs exist for tests only.
   - polling through "waiting" and "verifying" until the result appears by itself, then stopping;
   - failed and not-eligible results, the unverified state with Try again, and a refetch on return to the
     foreground;
-  - switching account without disconnecting first;
+  - switching account without disconnecting first, and the reason shown when a switch is rejected;
   - the composer label shown only for a usable connection.
 
 CI never sees real credentials. Every token in the tests is a fixed placeholder issued by a local mock server.

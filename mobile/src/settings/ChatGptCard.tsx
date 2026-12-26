@@ -127,6 +127,7 @@ export function ChatGptCard() {
   const signedIn = s.status !== 'NOT_CONNECTED';
   const completing = s.inProgress && !s.pending;
   const attemptCode = !s.inProgress && s.lastAttempt && FAILED.has(s.lastAttempt.outcome) ? s.lastAttempt.code : null;
+  const switchFailed = !s.inProgress && s.lastAttempt?.outcome === 'SWITCH_FAILED' ? s.lastAttempt : null;
   const canStart = !s.inProgress && (s.status === 'NOT_CONNECTED' || s.status === 'REAUTH_REQUIRED' || s.status === 'PLAN_USAGE_DISABLED');
   const canRecheck = !s.inProgress && (s.status === 'NOT_ELIGIBLE' || s.status === 'UNVERIFIED');
   // NOT_ELIGIBLE already explains itself; for other states the last error adds the specific reason.
@@ -169,6 +170,11 @@ export function ChatGptCard() {
       ) : null}
       {s.lastErrorCode === 'chatgpt-usage-limit' && !connected ? (
         <Button label={t('chatgpt.manageUsage')} onPress={openChatGptUsage} />
+      ) : null}
+      {switchFailed ? (
+        <Notice tone="warning" testID="chatgpt-switch-failed">
+          {`${t('chatgpt.switchFailed')} ${t(`errors.${switchFailed.code ?? 'unknown'}`, { defaultValue: t('errors.unknown') })}`}
+        </Notice>
       ) : null}
       {attemptCode ? <Notice tone="warning" testID="chatgpt-attempt-error">{t(`errors.${attemptCode}`, { defaultValue: t('errors.unknown') })}</Notice> : null}
 

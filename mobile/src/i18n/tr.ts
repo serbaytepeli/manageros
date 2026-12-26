@@ -301,6 +301,7 @@ const tr = {
     connectedNow: 'ChatGPT planınız bağlandı.',
     otherAccountConfirm: 'Başka bir ChatGPT hesabıyla oturum açın. Yeni hesap doğrulanana kadar mevcut bağlantınız kullanılmaya devam eder; doğrulanınca eski oturum iptal edilir.',
     planUnavailable: 'ChatGPT planı şu anda kullanılamıyor. Ayrıntılar: Ayarlar → Yapay zekâ.',
+    switchFailed: 'Hesap değiştirilemedi; mevcut ChatGPT bağlantınız korunuyor ve kullanılmaya devam ediyor. Neden:',
     gotIt: 'Anladım', lastError: 'Son hata', noModels: 'Model listesi alınamadı.',
   },
   privacy: {

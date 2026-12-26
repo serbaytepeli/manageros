@@ -303,6 +303,7 @@ const en: Dictionary = {
     connectedNow: 'Your ChatGPT plan is connected.',
     otherAccountConfirm: 'Sign in with another ChatGPT account. Your current connection stays in use until the new account is verified; then the old session is revoked.',
     planUnavailable: 'The ChatGPT plan cannot be used right now. Details: Settings → AI.',
+    switchFailed: 'The account was not switched; your current ChatGPT connection is kept and still in use. Reason:',
     gotIt: 'Got it', lastError: 'Last error', noModels: 'The model list could not be loaded.',
   },
   privacy: {

@@ -46,7 +46,9 @@ public class ChatGptConnectionService implements ChatGptCallbackServer.Handler {
 
     /**
      * Outcome of the latest sign-in attempt: PENDING (waiting for the browser), COMPLETING (callback received,
-     * tokens being validated), CONNECTED, UNVERIFIED, NOT_ELIGIBLE, PLAN_USAGE_DISABLED, DENIED, FAILED, EXPIRED.
+     * tokens being validated), CONNECTED, UNVERIFIED, NOT_ELIGIBLE, PLAN_USAGE_DISABLED, SWITCH_FAILED (an account
+     * switch whose new account was not usable; {@code code} says why and the current connection was kept), DENIED,
+     * FAILED, EXPIRED.
      */
     public record Attempt(String outcome, String code, Instant at) {
     }
@@ -80,6 +82,8 @@ public class ChatGptConnectionService implements ChatGptCallbackServer.Handler {
     }
 
     static final String COMPLETING = "COMPLETING";
+    /** An account switch whose new account was not usable; the current connection was kept. */
+    static final String SWITCH_FAILED = "SWITCH_FAILED";
     private static final Duration COMPLETING_TIMEOUT = Duration.ofMinutes(2);
     private static final Logger log = LoggerFactory.getLogger(ChatGptConnectionService.class);
 
@@ -273,8 +277,15 @@ public class ChatGptConnectionService implements ChatGptCallbackServer.Handler {
             String oldRefresh = conn.getRefreshToken();
             String oldClient = conn.getClientId();
             boolean switching = p.newRegistration() && oldClient != null;
+            if (switching && conn.hasTokens() && verification.status() != ChatGptConnection.Status.CONNECTED) {
+                // The new account signed in but is not usable (plan usage not granted, not eligible, models not
+                // readable). The current connection is kept exactly as it is; the new session is revoked below.
+                lastAttempt.put(p.ownerId(), new Attempt(SWITCH_FAILED, verification.code(), now));
+                return new Stored(SWITCH_FAILED, tokens.refreshToken(), clientId, null, null);
+            }
             if (switching) {
-                // Only now, with the new account validated, is the previous registration replaced.
+                // Only now, with the new account fully validated (or nothing usable to keep), is the previous
+                // registration replaced.
                 conn.forgetAccount();
             }
             conn.connect(clientId, identity.subject(), identity.email(), tokens.idToken(), tokens.accessToken(),
@@ -301,6 +312,13 @@ public class ChatGptConnectionService implements ChatGptCallbackServer.Handler {
         if ("CANCELLED".equals(stored.failure())) {
             return cancelledPage();
         }
+        if (SWITCH_FAILED.equals(stored.failure())) {
+            log.info("ChatGPT account switch rejected: new account not usable ({}); current connection kept",
+                    verification.status());
+            return page(200, "Hesap değiştirilemedi: " + switchReasonTr(verification.status())
+                    + " Mevcut ChatGPT bağlantınız değişmedi ve kullanılmaya devam ediyor. / The account was not switched: "
+                    + switchReasonEn(verification.status()) + " Your current ChatGPT connection is unchanged.");
+        }
         if (stored.failure() != null) {
             fail(p, "FAILED", stored.failure());
             if (!"chatgpt-account-mismatch".equals(stored.failure())) {
@@ -323,6 +341,22 @@ public class ChatGptConnectionService implements ChatGptCallbackServer.Handler {
                     + "/ This ChatGPT account cannot use its plan in ManagerOS.");
             default -> page(200, "ChatGPT'ye giriş yapıldı ancak hesabınızın modelleri şu anda alınamadı. Uygulamada "
                     + "\"Tekrar dene\"ye dokunun. / Signed in, but your models could not be loaded yet. Tap \"Try again\" in the app.");
+        };
+    }
+
+    private static String switchReasonTr(ChatGptConnection.Status status) {
+        return switch (status) {
+            case PLAN_USAGE_DISABLED -> "yeni hesap için plan kullanımı izni verilmedi.";
+            case NOT_ELIGIBLE -> "yeni hesap planını ManagerOS'ta kullanamıyor.";
+            default -> "yeni hesabın modelleri alınamadı.";
+        };
+    }
+
+    private static String switchReasonEn(ChatGptConnection.Status status) {
+        return switch (status) {
+            case PLAN_USAGE_DISABLED -> "plan usage was not authorized for the new account.";
+            case NOT_ELIGIBLE -> "the new account cannot use its plan in ManagerOS.";
+            default -> "the new account's models could not be loaded.";
         };
     }
 

@@ -51,6 +51,8 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -757,6 +759,92 @@ class ChatGptConnectionServiceTest {
         // The unused session created by the failed attempt is revoked; the current one is not.
         assertThat(revokedTokens()).containsExactly("refresh-unused");
         assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-1");
+    }
+
+    /** Configures the mock OpenAI so that the *new* account of a switch ends in {@code scenario}. */
+    void newAccountEndsIn(String scenario) {
+        switch (scenario) {
+            case "PLAN_USAGE_DISABLED" -> grantedScope = "openid profile email offline_access resource.invoke";
+            case "NOT_ELIGIBLE" -> modelsOverride = r -> new MockResponse().setResponseCode(403)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"error\":{\"code\":\"subscription_sharing_user_not_eligible\"}}");
+            case "MODELS_UNAVAILABLE" -> modelsOverride = r -> new MockResponse().setResponseCode(503);
+            case "NO_MODEL" -> modelsOverride = r -> json("{\"models\":[]}");
+            default -> throw new IllegalArgumentException(scenario);
+        }
+    }
+
+    static String expectedCode(String scenario) {
+        return switch (scenario) {
+            case "PLAN_USAGE_DISABLED" -> "chatgpt-plan-usage-disabled";
+            case "NOT_ELIGIBLE" -> "chatgpt-not-eligible";
+            case "MODELS_UNAVAILABLE" -> "chatgpt-models-unavailable";
+            default -> "chatgpt-no-model";
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PLAN_USAGE_DISABLED", "NOT_ELIGIBLE", "MODELS_UNAVAILABLE", "NO_MODEL"})
+    void switchToAnAccountThatIsNotUsableKeepsTheCurrentConnection(String scenario) throws Exception {
+        connect(alice);
+        ChatGptConnection before = db.get(alice);
+        String hostId = before.getExtAgentHostId();
+
+        ChatGptConnectionService.ConnectStart start = service.start(alice, true);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        idTokenSubject = "second-sub";
+        idTokenAudience = "oaiapp_second";
+        newAccountEndsIn(scenario);
+        blockToken("authorization_code", new CountDownLatch(1), new CountDownLatch(0), "access-second", "refresh-second");
+
+        ChatGptCallbackServer.Page page = service.callback(Map.of("code", "c", "state", q.get("state"),
+                "client_id", "oaiapp_second"));
+
+        // The browser says why the switch did not happen and that nothing changed.
+        assertThat(page.message()).contains("Hesap değiştirilemedi").contains("Mevcut ChatGPT bağlantınız değişmedi");
+        // The current, working connection is exactly as it was.
+        ChatGptConnection c = db.get(alice);
+        assertThat(c.getStatus()).isEqualTo(ChatGptConnection.Status.CONNECTED);
+        assertThat(c.getClientId()).isEqualTo(ISSUED);
+        assertThat(c.getSubject()).isEqualTo(SUB);
+        assertThat(c.getEmail()).isEqualTo("manager@example.test");
+        assertThat(c.getAccessToken()).isEqualTo("access-1");
+        assertThat(c.getRefreshToken()).isEqualTo("refresh-1");
+        assertThat(c.getModel()).isEqualTo("gpt-plan-b");
+        assertThat(c.getLastErrorCode()).isNull();
+        assertThat(c.getExtAgentHostId()).isEqualTo(hostId);
+        // Only the new, unused session is revoked; the current one is not.
+        assertThat(revokedTokens()).containsExactly("refresh-second");
+        RecordedRequest revoke = requests.stream().filter(r -> "/oauth/revoke".equals(r.getPath())).findFirst().orElseThrow();
+        assertThat(form(revoke).get("client_id")).isEqualTo("oaiapp_second");
+        // The app is told the switch failed, and why.
+        ChatGptConnectionService.Status st = service.status(alice, true);
+        assertThat(st.status()).isEqualTo("CONNECTED");
+        assertThat(st.email()).isEqualTo("manager@example.test");
+        assertThat(st.inProgress()).isFalse();
+        assertThat(st.lastAttempt().outcome()).isEqualTo("SWITCH_FAILED");
+        assertThat(st.lastAttempt().code()).isEqualTo(expectedCode(scenario));
+        // AI requests keep using the current account.
+        assertThat(service.credentialFor(alice).accessToken()).isEqualTo("access-1");
+    }
+
+    @Test
+    void switchWithNothingUsableToKeepStoresTheNewAccountAsItIs() throws Exception {
+        connect(alice);
+        service.disconnect(alice, false);
+        ChatGptConnectionService.ConnectStart start = service.start(alice, true);
+        Map<String, String> q = query(openConnectLink(start));
+        idTokenNonce = q.get("nonce");
+        idTokenSubject = "second-sub";
+        idTokenAudience = "oaiapp_second";
+        newAccountEndsIn("NOT_ELIGIBLE");
+        blockToken("authorization_code", new CountDownLatch(1), new CountDownLatch(0), "access-second", "refresh-second");
+        service.callback(Map.of("code", "c", "state", q.get("state"), "client_id", "oaiapp_second"));
+        // There was no working connection to protect: the new account is saved with its real (unusable) status.
+        assertThat(db.get(alice).getClientId()).isEqualTo("oaiapp_second");
+        assertThat(db.get(alice).getStatus()).isEqualTo(ChatGptConnection.Status.NOT_ELIGIBLE);
+        assertThat(service.status(alice, true).lastAttempt().outcome()).isEqualTo("NOT_ELIGIBLE");
     }
 
     // ------------------------------------------------------------------ plan scope (regression)

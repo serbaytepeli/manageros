@@ -191,7 +191,9 @@ export interface AiStatus {
 export type ChatGptConnectionStatus =
   | 'NOT_CONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED' | 'PLAN_USAGE_DISABLED' | 'NOT_ELIGIBLE' | 'UNVERIFIED';
 export type ChatGptAttemptOutcome =
-  | 'PENDING' | 'COMPLETING' | 'CONNECTED' | 'UNVERIFIED' | 'NOT_ELIGIBLE' | 'PLAN_USAGE_DISABLED' | 'DENIED' | 'FAILED' | 'EXPIRED';
+  | 'PENDING' | 'COMPLETING' | 'CONNECTED' | 'UNVERIFIED' | 'NOT_ELIGIBLE' | 'PLAN_USAGE_DISABLED' | 'DENIED' | 'FAILED' | 'EXPIRED'
+  /** Account switch rejected because the new account was not usable; the current connection was kept. */
+  | 'SWITCH_FAILED';
 /** The signed-in manager's own ChatGPT plan connection (Sign in with ChatGPT). Never contains tokens. */
 export interface ChatGptStatus {
   providerActive: boolean; status: ChatGptConnectionStatus; email: string | null; model: string | null;

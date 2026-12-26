@@ -298,4 +298,20 @@ describe('ChatGPT plan settings', () => {
     expect(await screen.findByTestId('chatgpt-connect-url')).toBeTruthy();
     expect(screen.getByTestId('chatgpt-using-plan')).toBeTruthy();
   });
+
+  it.each([
+    ['chatgpt-plan-usage-disabled', /kullanımına izin verilmedi/],
+    ['chatgpt-not-eligible', /uygun değil/],
+    ['chatgpt-models-unavailable', /modelleri şu anda alınamadı/],
+    ['chatgpt-no-model', /kullanılabilir model yok/],
+  ])('explains a rejected account switch (%s) and keeps showing the current connection', async (code, reason) => {
+    api.status.mockResolvedValue({ ...CONNECTED, lastAttempt: { outcome: 'SWITCH_FAILED', code, at: AT } });
+    await renderCard();
+    const notice = await screen.findByTestId('chatgpt-switch-failed');
+    expect(notice).toHaveTextContent(/Hesap değiştirilemedi; mevcut ChatGPT bağlantınız korunuyor/);
+    expect(notice).toHaveTextContent(reason);
+    expect(screen.getByTestId('chatgpt-using-plan')).toBeTruthy();
+    expect(screen.getByTestId('chatgpt-email')).toHaveTextContent('manager@example.test');
+    expect(screen.queryByTestId('chatgpt-connected-now')).toBeNull();
+  });
 });
