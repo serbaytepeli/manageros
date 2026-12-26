@@ -15,6 +15,7 @@ import { Body, Button, Card, Choice, InlineError, Loading, MultiChoice, Notice, 
 import { today } from '../../../utils/date';
 import { useIdempotencyKey } from '../../../utils/useIdempotencyKey';
 import { optionalText, requiredDate, requiredText } from '../../../utils/validation';
+import { competencyLabel } from '../../../i18n/labels';
 
 const SENTIMENTS: Sentiment[] = ['POSITIVE', 'NEUTRAL', 'NEGATIVE'];
 
@@ -118,7 +119,7 @@ export default function ObservationEditScreen() {
       {applicable.length > 0 ? (
         <Controller control={control} name="competencyIds" render={({ field }) => (
           <MultiChoice label={t('observations.competencies')} options={applicable.map((c) => c.id)} values={field.value}
-            onChange={field.onChange} labelFor={(cid) => applicable.find((c) => c.id === cid)?.name ?? cid} />
+            onChange={field.onChange} labelFor={(cid) => competencyLabel(applicable.find((c) => c.id === cid), t)} />
         )} />
       ) : null}
       <FormField control={control} name="projectReference" label={t('observations.project')} hint={t('common.optional')} />

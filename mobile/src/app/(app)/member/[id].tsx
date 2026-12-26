@@ -8,6 +8,7 @@ import { meetingApi, observationApi, teamApi } from '../../../api/endpoints';
 import { invalidateRecords, keys } from '../../../api/queries';
 import { ObservationRow } from '../../../components/rows';
 import { Body, Button, Card, Chip, Empty, ErrorView, Field, InlineError, Loading, Notice, Row, Screen, SectionTitle, Title, Wrap } from '../../../components/ui';
+import { MemberTasks } from '../../../team/MemberTasks';
 import { formatDate } from '../../../utils/date';
 
 export default function MemberDetailScreen() {
@@ -54,11 +55,14 @@ export default function MemberDetailScreen() {
 
       {m.status === 'ACTIVE' ? (
         <Wrap>
-          <Button compact label={t('team.newObservation')} onPress={() => router.push({ pathname: '/observations/edit', params: { memberId: m.id } })} testID="member-add-observation" />
+          <Button compact label={t('team.assignTask')} onPress={() => router.push({ pathname: '/member/assign', params: { memberId: m.id } })} testID="member-assign-task" />
+          <Button compact variant="secondary" label={t('team.newObservation')} onPress={() => router.push({ pathname: '/observations/edit', params: { memberId: m.id } })} testID="member-add-observation" />
           <Button compact variant="secondary" label={t('team.prepareReport')} onPress={() => router.push({ pathname: '/reports/new', params: { type: 'ONE_TO_ONE_PREP', memberId: m.id } })} />
           <Button compact variant="secondary" label={t('common.edit')} onPress={() => router.push({ pathname: '/member/edit', params: { id: m.id } })} />
         </Wrap>
       ) : null}
+
+      <MemberTasks memberId={m.id} />
 
       <SectionTitle>{t('team.coverage')}</SectionTitle>
       {cov ? (

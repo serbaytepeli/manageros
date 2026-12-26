@@ -439,6 +439,10 @@
             "pattern": "tr|en",
             "type": "string"
           },
+          "teamMemberId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "text": {
             "maxLength": 6000,
             "minLength": 0,

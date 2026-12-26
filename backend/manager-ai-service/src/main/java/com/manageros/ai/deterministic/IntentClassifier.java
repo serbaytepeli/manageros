@@ -32,6 +32,7 @@ final class IntentClassifier {
 
     private static final Pattern ASSIGNMENT = Pattern.compile(
             "\\bgorev(?:i|ini|ler\\p{L}*)?\\s+(?:ver|olustur|ata|ac|tanimla|yaz)\\p{L}*"
+                    + "|\\bata(?:dim|dik|yacagim|yin)\\b|\\batiyorum\\b"
                     + "|\\bgorevlendir\\p{L}*|\\bgorev\\s+olarak\\s+ver\\p{L}*|\\bsorumlu\\s+(?:tut|yap)\\p{L}*"
                     + "|\\bassign(?:ed)?\\b|\\b(?:create|add)\\s+a\\s+task\\b|\\bgave\\s+\\S+\\s+a\\s+task\\b");
 

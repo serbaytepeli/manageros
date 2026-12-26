@@ -97,13 +97,31 @@ The daily briefing and dashboard are **not** AI. They are computed deterministic
 
 ## Smart Capture details
 
-- **Prompt:** `capture-extract@v3`. The model returns typed records and copies date and reminder phrases
+- **Prompt:** `capture-extract@v4`. The model returns typed records and copies date and reminder phrases
   verbatim (`dueDateText`, `reminderText`).
+- **Whole-note reading (v4 and the local engine):** a note is read as a whole, not sentence by sentence.
+  - Sentences that only add a deadline, a reminder or a priority to the previous task ("Son gün olarak cumayı
+    verdim. Perşembe günü bana hatırlat. Konu çok kritik.") are merged into that task. They never create
+    records of their own.
+  - One sentence that hands work to several people ("Ahmet'e ithalat raporunu, Ayşe'ye SWIFT analizini
+    atadım.") gives one record per person. "Ahmet ve Ayşe" with a single task is not split.
+  - The due date and the reminder date are kept apart. In unpunctuated dictation ("son gün cuma perşembe
+    hatırlat") the reminder clause stops at the second day word, so Friday stays the deadline.
+  - Titles are normalised to a short imperative ("İthalat işlemlerini tamamla"). Deadline phrases, handover
+    verbs and trailing "cuma günü bitirsin" clauses are removed from the title.
+- **Member context:** `AnalyzeRequest.teamMemberId` (the "Görev ata" button on a member's page) is applied
+  in the core after the AI answers, so it works the same with any provider. Proposals that name nobody are
+  assigned to that member, and an unclear task-or-observation note becomes a task for them. Proposals that
+  name another member keep that member. The AI still sees only aliases. A member of another manager gives
+  `404 team-member-not-found`.
 - **Dates and reminders:** the AI service recomputes them with its deterministic engine
   (`RelativeDateParser`, `ReminderParser`) in the user's time zone. Model arithmetic is never trusted.
-  - A reminder without a clock time gets no instant. The proposal keeps the day the parser found
-    (`reminderDate`) and carries the `REMINDER_TIME_REQUIRED` question, so the app asks for a time. A time
-    is never taken from the model.
+  - A reminder without a clock time uses the manager's **default reminder time** (`user_preferences.
+    default_reminder_time`, 09:00 unless changed in Settings). The core sets `reminderAt` and replaces
+    `REMINDER_TIME_REQUIRED` with the informational `REMINDER_DEFAULT_TIME`, so the card states that the
+    default time was used. If that time has already passed on the requested day, the proposal keeps
+    `reminderDate` and still asks. A time is never taken from the model, and no reminder is added that the
+    note did not ask for.
 - **Task or observation:** decided from combined signals, never from one keyword and never from the name
   (`IntentClassifier` in the local engine, rule 14 in the prompt).
   - Task signals: assignment ("görev verdim", "görevlendir"), follow or wait ("takip et", "dönüş bekliyorum"),

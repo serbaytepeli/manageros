@@ -63,11 +63,11 @@ export default function NewReportScreen() {
       ) : null}
       {form.reportType === 'STRATEGY_ANALYSIS' ? (
         <Choice label={t('reports.strategicIdea')} options={(ideas.data ?? []).map((i) => i.id)} value={form.strategicIdeaId}
-          onChange={(v) => set({ strategicIdeaId: v })} labelFor={(id) => ideas.data?.find((i) => i.id === id)?.title ?? id} />
+          onChange={(v) => set({ strategicIdeaId: v })} labelFor={(id) => ideas.data?.find((i) => i.id === id)?.title ?? t('common.none')} />
       ) : null}
       {form.reportType === 'ACHIEVEMENT_NARRATIVE' ? (
         <Choice label={t('reports.achievement')} options={(achievements.data ?? []).map((a) => a.id)} value={form.achievementId}
-          onChange={(v) => set({ achievementId: v })} labelFor={(id) => achievements.data?.find((a) => a.id === id)?.title ?? id} />
+          onChange={(v) => set({ achievementId: v })} labelFor={(id) => achievements.data?.find((a) => a.id === id)?.title ?? t('common.none')} />
       ) : null}
       {usesPeriod ? (
         <>

@@ -44,7 +44,7 @@ final class Lexicon {
 
     /** A sentence that only qualifies the previous one ("Kritik bir konu.", "Acil."). */
     static final java.util.regex.Pattern MODIFIER_ONLY = java.util.regex.Pattern.compile(
-            "^(?:bu\\s+)?(?:cok\\s+)?(kritik|acil|onemli|critical|urgent|important)(?:\\s+bir)?(?:\\s+(?:konu|is|durum|mesele|topic|issue|one))?(?:\\s+(?:bu|this is))?[.!\\s]*$");
+            "^(?:bu\\s+)?(?:(?:konu|is|durum|mesele|oncelik|onceligi)\\s+)?(?:cok\\s+)?(kritik|acil|onemli|critical|urgent|important)(?:tir|dir)?(?:\\s+bir)?(?:\\s+(?:konu|is|durum|mesele|topic|issue|one))?(?:\\s+(?:bu|this is))?[.!\\s]*$");
 
     static final List<String> ACHIEVEMENT = List.of("basardik", "basardi", "tamamladik", "tamamlandi", "yayina aldik",
             "yayina alindi", "canliya aldik", "canliya alindi", "teslim ettik", "rekor", "achieved",
@@ -119,7 +119,7 @@ final class Lexicon {
                 "presentation", "explained", "communicated", "informed");
         put(List.of("proaktif", "proactiv"), "inisiyatif", "onceden", "kendiliginden", "proaktif", "initiative",
                 "proactive", "anticipated");
-        put(List.of("sahiplen", "ownership"), "sahiplendi", "sahiplik", "ustlendi", "took ownership", "owned");
+        put(List.of("sahiplen", "sorumluluk al", "ownership"), "sahiplendi", "sahiplik", "ustlendi", "took ownership", "owned");
         put(List.of("sorumlu", "hesap verebil", "accountab"), "sorumluluk", "sozunu tuttu", "accountable", "responsibility");
         put(List.of("takim", "ekip calis", "teamwork"), "yardim etti", "destek oldu", "birlikte", "helped", "supported",
                 "collaborat", "together");

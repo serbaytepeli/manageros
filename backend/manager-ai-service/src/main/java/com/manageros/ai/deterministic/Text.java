@@ -71,7 +71,8 @@ final class Text {
         }
         for (String part : SENTENCE_SPLIT.split(text.trim())) {
             String t = part.strip();
-            t = t.replaceFirst("^[-*•\\d.)\\s]+(?=\\p{L})", "");
+            // List markers ("- ", "• ", "1. ", "2) "), but not a leading day number ("15 Ocak'a kadar").
+            t = t.replaceFirst("^(?:[-*•]+|\\d{1,2}[.)])\\s*(?=\\p{L})", "");
             if (t.length() >= 3) {
                 out.add(t);
             }

@@ -26,13 +26,19 @@ function clock(seconds: number) {
 /**
  * Voice-first Smart Capture: speak or type → understand → confirm → save. Voice and typed input go through the
  * same analysis; nothing is saved until the manager confirms the compact preview once.
+ *
+ * Opened from a member's page (`/member/assign?memberId=…`) it is the same flow with that member preselected:
+ * the note does not have to repeat the name, and the server assigns the task to the member.
  */
 export default function CaptureScreen() {
   const { t, i18n } = useTranslation();
   const p = usePalette();
   const lang = i18n.language === 'en' ? 'en' : 'tr';
-  const params = useLocalSearchParams<{ voice?: string }>();
+  const params = useLocalSearchParams<{ voice?: string; memberId?: string }>();
   const team = useActiveTeam();
+  const memberId = params.memberId || undefined;
+  const member = memberId ? team.data?.find((m) => m.id === memberId) : undefined;
+  const draftId = memberId ? `${DRAFT_ID}-member` : DRAFT_ID;
   const categories = useCategories();
   const ai = useAiStatus();
   const [text, setText] = useState('');
@@ -49,23 +55,24 @@ export default function CaptureScreen() {
 
   // Restore and autosave the unsent text, encrypted on the device.
   useEffect(() => {
-    void loadDraft(DRAFT_ID).then((saved) => {
+    void loadDraft(draftId).then((saved) => {
       if (saved && !loaded.current) {
         setText(saved);
       }
       loaded.current = true;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!loaded.current) {
       return;
     }
-    const handle = setTimeout(() => void saveDraft(DRAFT_ID, text), 600);
+    const handle = setTimeout(() => void saveDraft(draftId, text), 600);
     return () => clearTimeout(handle);
-  }, [text]);
+  }, [text, draftId]);
 
   const analyze = useMutation({
-    mutationFn: (input: string) => captureApi.analyze(input.trim(), lang),
+    mutationFn: (input: string) => captureApi.analyze(input.trim(), lang, memberId),
     onSuccess: (d) => {
       setDraft(d);
       setEditing(false);
@@ -138,9 +145,13 @@ export default function CaptureScreen() {
       setEditing(false);
       setText('');
       setTranscriptSimulated(false);
-      await deleteDraft(DRAFT_ID);
+      await deleteDraft(draftId);
       // Refreshes dashboard, follow-up lists and (through useReminderSync) the scheduled reminders.
       await invalidateRecords();
+      if (memberId) {
+        // Back to the member's page, whose task list now shows the new task.
+        router.back();
+      }
     },
   });
   // Cancel drops the draft and the text; "edit text" drops the draft but keeps the text for correction.
@@ -152,7 +163,7 @@ export default function CaptureScreen() {
       setEditing(false);
       if (!keepText) {
         setText('');
-        void deleteDraft(DRAFT_ID);
+        void deleteDraft(draftId);
       }
     },
   });
@@ -171,7 +182,8 @@ export default function CaptureScreen() {
           const e = edits[x.proposalId];
           return e ? (
             <ProposalPreview key={x.proposalId} proposal={x} edit={e} issues={validateEdit(e, allCategories)}
-              team={members} categories={allCategories} editing={editing} onChange={(patch) => update(x.proposalId, patch)} />
+              team={members} categories={allCategories} editing={editing} onChange={(patch) => update(x.proposalId, patch)}
+              showToggle={draft.proposals.length > 1} />
           ) : null;
         })}
         {blocked.length > 0 ? <Notice tone="warning">{t('capture.answerQuestions')}</Notice> : null}
@@ -205,6 +217,12 @@ export default function CaptureScreen() {
   return (
     <Screen>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {memberId ? (
+        <View style={{ gap: spacing.xs }} testID="capture-member-context">
+          <SectionTitle>{t('capture.forMember', { name: member ? (member.displayName || member.fullName) : '…' })}</SectionTitle>
+          <Body muted>{t('capture.forMemberHint')}</Body>
+        </View>
+      ) : null}
       <View style={{ alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md }}>
         <Pressable
           testID="capture-mic"
@@ -252,7 +270,8 @@ export default function CaptureScreen() {
       <Button label={analyze.isPending ? t('capture.analyzing') : t('capture.analyze')} onPress={() => analyze.mutate(text)}
         disabled={!text.trim() || busy} loading={analyze.isPending} testID="capture-analyze" />
       <InlineError error={analyze.error} />
-      <Button variant="ghost" label={t('capture.manualEntry')} onPress={() => router.push('/follow-up/edit')} testID="capture-manual" />
+      <Button variant="ghost" label={memberId ? t('capture.forMemberManual') : t('capture.manualEntry')} testID="capture-manual"
+        onPress={() => router.push(memberId ? { pathname: '/follow-up/edit', params: { teamMemberId: memberId } } : '/follow-up/edit')} />
     </Screen>
   );
 }

@@ -7,6 +7,7 @@ import { agendaApi } from '../../../api/endpoints';
 import { invalidateRecords, keys, useCategories } from '../../../api/queries';
 import { Body, Button, Card, Chip, Empty, ErrorView, InlineError, Loading, Row, Screen, SectionTitle, Wrap } from '../../../components/ui';
 import { addDays, formatDate, today, weekRange } from '../../../utils/date';
+import { agendaCategoryLabel } from '../../../i18n/labels';
 
 export default function AgendaScreen() {
   const { t, i18n } = useTranslation();
@@ -56,7 +57,7 @@ export default function AgendaScreen() {
       {grouped.length === 0 ? <Empty text={t('agenda.noItems')} /> : null}
       {grouped.map((g) => (
         <Card key={g.category.id}>
-          <SectionTitle>{g.category.name}</SectionTitle>
+          <SectionTitle>{agendaCategoryLabel(g.category, t)}</SectionTitle>
           {g.entries.map((i) => (
             <Card key={i.id} onPress={() => router.push({ pathname: '/agenda/edit', params: { id: i.id } })}>
               <Body style={{ fontWeight: '600' }}>{i.title}</Body>

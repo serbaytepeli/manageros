@@ -130,7 +130,7 @@ class IntentClassificationTest {
                 Arguments.of("{P}'in yarına kadar SWIFT raporunu göndermesi gerekiyor.", "SWIFT raporunu gönder", "2026-12-17", "NORMAL"),
                 Arguments.of("{P} benim için SWIFT raporu göndermeli, konu çok acil ve kritik.", "SWIFT raporu gönder", null, "CRITICAL"),
                 Arguments.of("{P}'ten pazartesi gününe kadar dönüş bekliyorum.", null, "2026-12-21", "NORMAL"),
-                Arguments.of("{P}'e ithalat işlemleriyle ilgili görev verdim.", "İthalat işlemleri", null, "NORMAL"));
+                Arguments.of("{P}'e ithalat işlemleriyle ilgili görev verdim.", "İthalat işlemlerini tamamla", null, "NORMAL"));
     }
 
     @ParameterizedTest

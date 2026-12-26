@@ -28,7 +28,13 @@ public final class CaptureDtos {
     public enum RecordType { OBSERVATION, FOLLOW_UP, AGENDA_ITEM, ACHIEVEMENT, STRATEGIC_IDEA, MEETING_NOTE,
         COMPLETE_FOLLOW_UP, RESCHEDULE_FOLLOW_UP }
 
-    public record AnalyzeRequest(@NotBlank @Size(max = 6000) String text, @Pattern(regexp = "tr|en") String language) {
+    /**
+     * @param teamMemberId optional: the note is a task for this team member (opened from the member's page). Records
+     *                     that name nobody are assigned to this member, and an unclear task/observation is read as a
+     *                     task. The member must be an active member of the caller's team.
+     */
+    public record AnalyzeRequest(@NotBlank @Size(max = 6000) String text, @Pattern(regexp = "tr|en") String language,
+                                 UUID teamMemberId) {
     }
 
     public record MemberCandidate(UUID id, String name) {
@@ -49,6 +55,26 @@ public final class CaptureDtos {
             List<FollowUpCandidate> candidateFollowUps,
             /** The requested reminder day when the time was not said (REMINDER_TIME_REQUIRED); otherwise null. */
             LocalDate reminderDate) {
+
+        Proposal withAssignee(TeamMemberRef member, RecordType newType, double newConfidence, List<String> newClarifications) {
+            return new Proposal(proposalId, newType, title, description, sourceText, member.id(), member.name(),
+                    candidateMembers, unresolvedMention, newType == RecordType.OBSERVATION && sentiment == null ? "NEUTRAL"
+                    : newType == RecordType.OBSERVATION ? sentiment : null, competencyIds, dueDate, dueDateText, priority,
+                    projectReference, impactCategories, agendaCategoryId, timeHorizon, newConfidence,
+                    CaptureDtos.asksSomething(newClarifications), List.copyOf(newClarifications), reminderAt, reminderText,
+                    targetFollowUp, candidateFollowUps, reminderDate);
+        }
+    }
+
+    /** Codes that only inform: the proposal can be saved as shown (the default reminder time was applied). */
+    static final java.util.Set<String> INFORMATIONAL_CLARIFICATIONS = java.util.Set.of("REMINDER_DEFAULT_TIME");
+
+    static boolean asksSomething(java.util.Collection<String> clarifications) {
+        return clarifications.stream().anyMatch(c -> !INFORMATIONAL_CLARIFICATIONS.contains(c));
+    }
+
+    /** A team member a capture is made for (see {@link AnalyzeRequest#teamMemberId()}). */
+    record TeamMemberRef(UUID id, String name) {
     }
 
     public record DraftResponse(UUID id, String status, String inputText, String language, List<Proposal> proposals,
