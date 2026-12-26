@@ -307,3 +307,7 @@ Notes:
 - Maven Central rate-limited this container again (HTTP 429). The local backend runs used a Google-hosted
   Maven Central mirror through a local-only Gradle init script (not committed); CI resolves dependencies
   normally.
+- CI fix: on the first CI run the first `FollowUpsScreen` test exceeded Jest's default 5 s per-test limit.
+  That test absorbs the cold Babel transform of the screen on an uncached runner; the same suite already took
+  ~7.8 s on PR #40's CI, and it passes in 0.3 s locally. Jest's `testTimeout` is now 20 s; no test was skipped
+  or weakened.
