@@ -10,7 +10,7 @@ keeps it under the manager's control.
 | Transport | Use HTTPS in any shared deployment. The local Compose stack uses HTTP on the LAN for development only. |
 | Passwords | Spring Security delegating encoder (bcrypt). Login errors are generic. Failed attempts are limited per account and per client address (5 per 15 minutes). |
 | Tokens | HS256 JWT access tokens (15 minutes). Opaque refresh tokens (30 days, stored hashed) are rotated on every use. Reuse of a rotated token revokes the whole session. Logout and "log out everywhere" revoke sessions server-side. |
-| Data at rest | Sensitive free text is encrypted with AES-256-GCM per column (`EncryptedStringConverter`). This covers observations, follow-ups, agenda items, achievements, strategic ideas, meeting notes, reports and versions, capture drafts, profile notes and idempotency responses. Ciphertexts carry a key id so keys can be rotated (`MANAGEROS_ENCRYPTION_ACTIVE_KEY_ID`). |
+| Data at rest | Sensitive free text is encrypted with AES-256-GCM per column (`EncryptedStringConverter`). This covers observations, follow-ups, agenda items, achievements, strategic ideas, meeting notes, reports and versions, capture drafts, profile notes, idempotency responses and ChatGPT plan tokens. Ciphertexts carry a key id so keys can be rotated (`MANAGEROS_ENCRYPTION_ACTIVE_KEY_ID`). |
 | Isolation | Every record is owned by one user and every query filters by owner. Integration tests cover this. |
 | Errors | RFC 9457 problem details with stable codes. No stack traces or messages leak. Validation errors do not echo submitted content. |
 | Request limits | JSON bodies are limited to 256 KB and audio uploads to 10 MB. |
@@ -38,6 +38,11 @@ keeps it under the manager's control.
 - **Off by default.** External AI providers are used only when an operator configures them
   (`MANAGEROS_AI_PROVIDER=anthropic|openai` plus a key) **and** the user grants consent in Settings. Consent
   names the processing destination and can be withdrawn at any time.
+- **ChatGPT plan (`chatgpt_subscription`).** Each manager connects their own ChatGPT account through OpenAI's
+  official Sign in with ChatGPT flow. The connection is bound to that one ManagerOS account. Its tokens are
+  encrypted at rest, never sent to the phone and never logged, and they travel to the AI service only inside
+  the HMAC-signed request. The loopback callback is published on the Mac's `127.0.0.1` only. There is no
+  fallback to a paid API. Details: [chatgpt-subscription.md](chatgpt-subscription.md).
 - **Pseudonymisation.** Before any AI call, core replaces team member names with aliases (`EMPLOYEE_A`, ...),
   and also removes them from free text. Aliases are mapped back only inside core.
 - **Minimal context.** Only the records needed for the request are sent: for example the observations of one

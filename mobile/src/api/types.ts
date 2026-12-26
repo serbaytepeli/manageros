@@ -187,6 +187,16 @@ export interface AiStatus {
   processingDestination: string; consentRequired: boolean; consentGranted: boolean; speechAvailable: boolean;
   speechExternal: boolean; speechSimulated: boolean;
 }
+export type ChatGptConnectionStatus = 'NOT_CONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED' | 'PLAN_USAGE_DISABLED';
+/** The signed-in manager's own ChatGPT plan connection (Sign in with ChatGPT). Never contains tokens. */
+export interface ChatGptStatus {
+  providerActive: boolean; status: ChatGptConnectionStatus; email: string | null; model: string | null;
+  connectedAt: Instant | null; lastErrorCode: string | null; lastErrorAt: Instant | null;
+  pending: { connectUrl: string; expiresAt: Instant } | null;
+  lastAttempt: { outcome: 'PENDING' | 'CONNECTED' | 'DENIED' | 'FAILED' | 'EXPIRED' | 'PLAN_USAGE_DISABLED'; code: string | null; at: Instant } | null;
+}
+export interface ChatGptConnectStart { connectUrl: string; expiresAt: Instant; callbackPort: number }
+export interface ChatGptModels { models: { slug: string; displayName: string }[]; selected: string | null }
 export interface UsageSummary {
   since: Instant; totalRequests: number; failedRequests: number; simulatedRequests: number; inputTokens: number;
   outputTokens: number; estimatedCostUsd: number | null; dailyLimit: number; usedToday: number;

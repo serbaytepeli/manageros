@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { aiApi } from '../../api/endpoints';
+import { useAiStatus } from '../../api/queries';
+import { ChatGptPlanBadge } from '../../settings/ChatGptCard';
 import { Body, Button, Card, Choice, Field, InlineError, Notice, Screen } from '../../components/ui';
 
 const INSTRUCTIONS = [
@@ -15,6 +17,7 @@ type Instruction = (typeof INSTRUCTIONS)[number];
 /** AI Communication Coach: rewrites a message without storing it. */
 export default function CoachScreen() {
   const { t, i18n } = useTranslation();
+  const ai = useAiStatus();
   const [text, setText] = useState('');
   const [instruction, setInstruction] = useState<Instruction>('MORE_CONSTRUCTIVE');
   const run = useMutation({ mutationFn: () => aiApi.refine(text.trim(), instruction, i18n.language === 'en' ? 'en' : 'tr') });
@@ -22,6 +25,7 @@ export default function CoachScreen() {
   return (
     <Screen>
       <Notice>{t('coach.hint')}</Notice>
+      <ChatGptPlanBadge active={ai.data?.provider === 'chatgpt_subscription'} />
       <Field label={t('coach.input')} value={text} onChangeText={setText} multiline maxLength={8000} testID="coach-input" />
       <Choice label={t('coach.instruction')} options={INSTRUCTIONS} value={instruction} onChange={(v) => v && setInstruction(v)} labelFor={(x) => t(`refine.${x}`)} />
       <Button label={t('coach.run')} loading={run.isPending} disabled={!text.trim()} onPress={() => run.mutate()} testID="coach-run" />

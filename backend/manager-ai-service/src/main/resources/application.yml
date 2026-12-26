@@ -44,7 +44,7 @@ manageros:
   ai:
     internal-secret: ${MANAGEROS_INTERNAL_SECRET}
     signature-max-skew: PT5M
-    # deterministic (local rules, default) | anthropic | openai
+    # deterministic (local rules, default) | anthropic | openai | chatgpt_subscription (your ChatGPT plan)
     provider: ${MANAGEROS_AI_PROVIDER:deterministic}
     # none (default) | simulated (dev only) | openai
     speech-provider: ${MANAGEROS_SPEECH_PROVIDER:none}
@@ -63,3 +63,7 @@ manageros:
       transcription-model: ${MANAGEROS_OPENAI_TRANSCRIPTION_MODEL:whisper-1}
       base-url: ${MANAGEROS_OPENAI_BASE_URL:https://api.openai.com}
       timeout: PT80S
+    chatgpt:
+      # Plan usage needs no API key: the core service forwards each manager's own Sign in with ChatGPT token.
+      base-url: ${MANAGEROS_CHATGPT_API_BASE_URL:https://api.openai.com}
+      timeout: ${MANAGEROS_CHATGPT_TIMEOUT:PT80S}

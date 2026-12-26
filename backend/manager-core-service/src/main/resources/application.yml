@@ -97,6 +97,13 @@ manageros:
     daily-request-limit-per-user: ${MANAGEROS_AI_DAILY_LIMIT:200}
     max-capture-chars: 6000
     max-audio-bytes: 10485760
+  chatgpt:
+    # Sign in with ChatGPT (used only when the AI service runs MANAGEROS_AI_PROVIDER=chatgpt_subscription).
+    # No client secret or API key exists for this flow. The loopback callback must be reachable from the
+    # browser on the Mac at http://127.0.0.1:<callback-port>/auth/callback.
+    callback-port: ${MANAGEROS_CHATGPT_CALLBACK_PORT:1455}
+    callback-bind-address: ${MANAGEROS_CHATGPT_CALLBACK_BIND:127.0.0.1}
+    agent-name: ManagerOS
   retention:
     enabled: true
     cron: "0 15 3 * * *"

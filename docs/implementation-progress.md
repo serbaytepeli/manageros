@@ -272,3 +272,38 @@ Results from runs in the development container on 26 December 2026.
 | Mobile `tsc --noEmit` | Clean |
 | Mobile `expo lint` | No errors |
 | Mobile Jest | **19 suites, 177 tests passed** |
+
+## Milestone 9 — ChatGPT plan provider (Sign in with ChatGPT)
+
+Results from runs in the development container on 26 December 2026. OpenAI was a local mock in every
+automated test; no real ChatGPT account or token was used here.
+
+| Area | Status | Evidence |
+|---|---|---|
+| `chatgpt_subscription` provider (AI service) | Streaming Responses API with `store:false` and `stream:true`, using the manager's own token and model. Success only after `response.completed`. Output goes through the same JSON validation as other providers. No API key, no paid fallback. | `ChatGptSubscriptionModelClientTest` (15), `ChatGptSubscriptionApiTest` (4) |
+| Error mapping | Usage limit, not eligible, re-auth, unavailable, policy, unsupported model, interrupted stream, incomplete response, refusal. Each keeps a stable `chatgpt-*` code and the OpenAI request id; never a 401 to the app. | Same tests plus `ChatGptSubscriptionIT` |
+| Sign in with ChatGPT (core) | Dynamic registration and an opaque host id; PKCE S256, `state` and `nonce`; 127.0.0.1 loopback `/auth/callback`; ID token verified against the JWKS (signature, issuer, audience, expiry, nonce); plan-scope check; serialized refresh with rotation; revocation; model discovery (`visibility == "list"`, server order) | `ChatGptConnectionServiceTest` (23) |
+| Account isolation | The connection is bound to one ManagerOS account. Another account gets `chatgpt-not-connected` and nothing is sent to the AI service. The token and model are covered by the internal HMAC signature. | `ChatGptConnectionServiceTest`, `ChatGptSubscriptionApiTest`, `ChatGptSubscriptionIT` |
+| Storage | New migration `V2__chatgpt_connections.sql`. Tokens and email are AES-GCM encrypted; the IT checks the raw columns. Existing data untouched. | `ChatGptSubscriptionIT`; Flyway applied V1+V2 on a fresh Postgres 16 in the boot smoke test |
+| All AI features on the plan | Smart Capture, weekly executive report, performance reports, 1:1 prep, Communication Coach, strategy analysis, achievement narrative and self performance all go through `AiGateway.execute`, which attaches the credential | Code path covered by `ChatGptSubscriptionIT` (refine); the report and capture paths use the same gateway call |
+| Mobile Settings | ChatGPT plan card: Continue with ChatGPT, a link for the Mac, account, model picker, Manage usage, disconnect, use another account, a one-time "You're using your ChatGPT plan" notice and error explanations (TR/EN). "Using ChatGPT plan" label in Smart Capture and Coach; Manage usage shown with any usage-limit error. | `ChatGptCard.test.tsx` (9), `i18n.test.ts` |
+| Compose | Callback port published on the Mac's `127.0.0.1` only (`docker compose config` checked) | — |
+| Speech recognition | Unchanged (out of scope); typing and keyboard dictation keep working | Existing tests |
+
+| Check | Result |
+|---|---|
+| Backend `test` | **AI service 255, core 39 tests passed** (core re-run after the last change) |
+| Backend `integrationTest` (Testcontainers, Postgres 16) | **32 tests passed** |
+| Boot smoke test (both jars, `prod` profile, `chatgpt_subscription`, fresh Postgres 16) | Health UP. Consent is required first, then `chatgpt-not-connected`. `connect` returns a 127.0.0.1 link that redirects to `auth.openai.com/api/accounts/authorize` with the documented parameters. Disconnect works. No tokens, state or nonce in either log. |
+| OpenAPI snapshot | Regenerated from the running service: 79 paths (+5 ChatGPT plan endpoints) |
+| Mobile `tsc --noEmit` / `expo lint` | Clean / no errors |
+| Mobile Jest | **20 suites, 186 tests passed** |
+| `docker compose config` | Valid |
+| gitleaks (staged) | See the pull request |
+| Real ChatGPT Plus sign-in and inference | **Not run here.** It needs the owner's account and a browser on the Mac. Steps are in `docs/chatgpt-subscription.md`. Eligibility is decided by OpenAI (preview). |
+| On a physical iPhone | **Not verified.** No device in the container. |
+
+Notes:
+- Maven Central rate-limited this container again (HTTP 429). The local backend runs used a Google-hosted
+  Maven Central mirror through a local-only Gradle init script (not committed); CI resolves dependencies
+  normally.

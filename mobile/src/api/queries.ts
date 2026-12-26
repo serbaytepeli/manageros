@@ -41,6 +41,8 @@ export const keys = {
   meetings: (memberId: string) => ['meetings', memberId] as const,
   preferences: ['preferences'] as const,
   aiStatus: ['aiStatus'] as const,
+  chatGpt: ['chatGpt'] as const,
+  chatGptModels: ['chatGptModels'] as const,
   usage: ['aiUsage'] as const,
   sessions: ['sessions'] as const,
 };
@@ -48,7 +50,7 @@ export const keys = {
 /** Invalidates everything derived from records (dashboards, lists) after a write. */
 export function invalidateRecords(): Promise<void> {
   return queryClient.invalidateQueries({
-    predicate: (q) => !['preferences', 'aiStatus', 'sessions', 'competencies', 'agendaCategories'].includes(String(q.queryKey[0])),
+    predicate: (q) => !['preferences', 'aiStatus', 'chatGpt', 'chatGptModels', 'sessions', 'competencies', 'agendaCategories'].includes(String(q.queryKey[0])),
   });
 }
 
@@ -57,3 +59,5 @@ export const useCompetencies = () => useQuery({ queryKey: keys.competencies, que
 export const useCategories = () => useQuery({ queryKey: keys.categories, queryFn: agendaApi.categories, staleTime: 5 * 60_000 });
 export const usePreferences = () => useQuery({ queryKey: keys.preferences, queryFn: preferencesApi.get });
 export const useAiStatus = () => useQuery({ queryKey: keys.aiStatus, queryFn: aiApi.status });
+/** True when AI features run on the manager's own ChatGPT plan. */
+export const useUsesChatGptPlan = () => useAiStatus().data?.provider === 'chatgpt_subscription';

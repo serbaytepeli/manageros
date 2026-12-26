@@ -42,6 +42,8 @@ services:
       MANAGEROS_OPENAI_MODEL: ${MANAGEROS_OPENAI_MODEL:-gpt-4.1}
       MANAGEROS_OPENAI_TRANSCRIPTION_MODEL: ${MANAGEROS_OPENAI_TRANSCRIPTION_MODEL:-whisper-1}
       MANAGEROS_OPENAI_BASE_URL: ${MANAGEROS_OPENAI_BASE_URL:-https://api.openai.com}
+      # chatgpt_subscription: no key here. Each request carries the manager's own ChatGPT plan token from core.
+      MANAGEROS_CHATGPT_TIMEOUT: ${MANAGEROS_CHATGPT_TIMEOUT:-PT80S}
     networks: [backend]
     # No published port: reachable only by the core service.
 
@@ -68,11 +70,18 @@ services:
       MANAGEROS_DEMO_PASSWORD: ${MANAGEROS_DEMO_PASSWORD:-}
       MANAGEROS_API_DOCS_ENABLED: ${MANAGEROS_API_DOCS_ENABLED:-false}
       MANAGEROS_API_DOCS_PUBLIC: ${MANAGEROS_API_DOCS_PUBLIC:-false}
+      # Sign in with ChatGPT loopback callback. It listens only while a sign-in is pending; inside the container
+      # it binds to all interfaces so Docker can forward it, and the host side below is published on the Mac's
+      # 127.0.0.1 only (OpenAI requires http://127.0.0.1:<port>/auth/callback). Use the same port on both sides.
+      MANAGEROS_CHATGPT_CALLBACK_BIND: 0.0.0.0
+      MANAGEROS_CHATGPT_CALLBACK_PORT: ${MANAGEROS_CHATGPT_CALLBACK_PORT:-1455}
     networks: [backend]
     # Published on all interfaces so a physical iPhone on the same Wi-Fi can reach the Mac.
     # Set MANAGEROS_CORE_BIND=127.0.0.1 in .env to keep it local to the Mac.
     ports:
       - "${MANAGEROS_CORE_BIND:-0.0.0.0}:${MANAGEROS_CORE_PORT:-8080}:8080"
+      # Never on the LAN: only a browser on this Mac can complete a ChatGPT sign-in.
+      - "127.0.0.1:${MANAGEROS_CHATGPT_CALLBACK_PORT:-1455}:${MANAGEROS_CHATGPT_CALLBACK_PORT:-1455}"
 
 networks:
   backend:

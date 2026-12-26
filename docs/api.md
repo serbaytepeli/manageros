@@ -57,6 +57,11 @@ changes with `curl -s localhost:8080/v3/api-docs` while docs are enabled.
 | Ai | `GET` | `/api/v1/ai/status` | status |
 | Ai | `POST` | `/api/v1/ai/refine` | refine |
 | Ai | `GET` | `/api/v1/ai-usage` | usage |
+| ChatGPT plan | `GET` | `/api/v1/ai/chatgpt` | status |
+| ChatGPT plan | `POST` | `/api/v1/ai/chatgpt/connect` | connect |
+| ChatGPT plan | `GET` | `/api/v1/ai/chatgpt/models` | models |
+| ChatGPT plan | `PUT` | `/api/v1/ai/chatgpt/model` | selectModel |
+| ChatGPT plan | `DELETE` | `/api/v1/ai/chatgpt/connection` | disconnect |
 | Auth | `POST` | `/api/v1/auth/register` | register |
 | Auth | `POST` | `/api/v1/auth/login` | login |
 | Auth | `POST` | `/api/v1/auth/refresh` | refresh |

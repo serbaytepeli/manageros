@@ -21,6 +21,7 @@
 | `deterministic` (default) | Local Turkish/English rule engine: capture extraction (record types, relative dates such as "yarın" / "next Friday", member aliases), template-based reports with citations, phrase-level rewriting | No | Yes (labelled) |
 | `anthropic` | Claude through the official Anthropic Java SDK. Default model `claude-opus-5-5` with structured JSON output and `effort` (default `medium`). | Yes, to the Anthropic API | No |
 | `openai` | OpenAI chat completions with JSON schema output | Yes, to the OpenAI API | No |
+| `chatgpt_subscription` | Each manager's **own ChatGPT plan** through OpenAI's official Sign in with ChatGPT flow. No API key; never billed to a paid API. Streaming Responses API, model chosen per manager from their account's list. See [chatgpt-subscription.md](chatgpt-subscription.md). | Yes, to OpenAI under the manager's ChatGPT plan | No |
 
 Speech-to-text (`MANAGEROS_SPEECH_PROVIDER`):
 
@@ -64,6 +65,12 @@ The Anthropic client:
 - opts into server-side refusal fallbacks when the request is declined (`MANAGEROS_ANTHROPIC_REFUSAL_FALLBACK`,
   default `true`);
 - retries transient errors twice with an 80-second timeout.
+
+## Using a ChatGPT plan
+
+Set `MANAGEROS_AI_PROVIDER=chatgpt_subscription` and connect each manager's own ChatGPT account under
+**Settings → AI → ChatGPT plan**. Setup on a MacBook, the security model and the error codes are in
+[chatgpt-subscription.md](chatgpt-subscription.md).
 
 ## Request pipeline (core → AI)
 

@@ -3,6 +3,7 @@ package com.manageros.core.ai;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.manageros.core.ai.chatgpt.SubscriptionContext;
 import com.manageros.core.common.error.ApiException;
 import com.manageros.core.common.error.ServiceUnavailableException;
 import java.net.SocketTimeoutException;
@@ -77,12 +78,20 @@ public class AiServiceClient {
         for (int attempt = 1; attempt <= attempts; attempt++) {
             try {
                 long ts = Instant.now().getEpochSecond();
-                String signature = InternalRequestSigner.sign(properties.internalSecret(), ts, method, path, payload);
+                SubscriptionContext.Credential sub = SubscriptionContext.current();
+                String signature = sub == null
+                        ? InternalRequestSigner.sign(properties.internalSecret(), ts, method, path, payload)
+                        : InternalRequestSigner.sign(properties.internalSecret(), ts, method, path, payload,
+                                sub.accessToken(), sub.model());
                 RestClient.RequestBodySpec spec = client.method(org.springframework.http.HttpMethod.valueOf(method))
                         .uri(path)
                         .header(InternalRequestSigner.TIMESTAMP_HEADER, Long.toString(ts))
                         .header(InternalRequestSigner.SIGNATURE_HEADER, signature)
                         .accept(MediaType.APPLICATION_JSON);
+                if (sub != null) {
+                    spec = spec.header(InternalRequestSigner.SUBSCRIPTION_TOKEN_HEADER, sub.accessToken())
+                            .header(InternalRequestSigner.SUBSCRIPTION_MODEL_HEADER, sub.model());
+                }
                 if (body != null) {
                     spec = spec.contentType(MediaType.APPLICATION_JSON).body(payload);
                 }
@@ -126,6 +135,9 @@ public class AiServiceClient {
         } catch (Exception ignored) {
             // body is not JSON; keep generic code
         }
+        if (code.startsWith("chatgpt-")) {
+            return chatGptError(status, code);
+        }
         return switch (status.value()) {
             case 422 -> new ApiException(HttpStatus.BAD_GATEWAY, code, "The AI provider returned an invalid response");
             case 413 -> new ApiException(HttpStatus.CONTENT_TOO_LARGE, code, "The request is too large for AI processing");
@@ -134,6 +146,26 @@ public class AiServiceClient {
             case 401, 403 -> new ServiceUnavailableException("ai-misconfigured", "The AI service rejected the internal credentials");
             case 503 -> new ServiceUnavailableException(code, "The AI provider is not configured or unavailable");
             default -> new ApiException(HttpStatus.BAD_GATEWAY, code, "The AI provider failed to process the request");
+        };
+    }
+
+    /**
+     * ChatGPT plan errors keep their code. Never surfaced as 401 (that would sign the manager out of ManagerOS).
+     */
+    private static ApiException chatGptError(HttpStatusCode status, String code) {
+        return switch (code) {
+            case "chatgpt-usage-limit" -> new ApiException(HttpStatus.TOO_MANY_REQUESTS, code,
+                    "Your ChatGPT plan usage limit has been reached");
+            case "chatgpt-not-eligible" -> new ApiException(HttpStatus.FORBIDDEN, code,
+                    "This ChatGPT account is not eligible to use its plan in ManagerOS");
+            case "chatgpt-forbidden" -> new ApiException(HttpStatus.FORBIDDEN, code, "ChatGPT refused this request");
+            case "chatgpt-not-connected", "chatgpt-reauth-required" -> new ApiException(HttpStatus.CONFLICT, code,
+                    "Sign in to ChatGPT again in Settings");
+            case "chatgpt-unsupported" -> new ApiException(HttpStatus.BAD_REQUEST, code,
+                    "The selected ChatGPT model or feature is not available for plan usage");
+            case "chatgpt-unavailable" -> new ServiceUnavailableException(code, "ChatGPT plan usage is temporarily unavailable");
+            default -> new ApiException(status.is5xxServerError() ? HttpStatus.BAD_GATEWAY : HttpStatus.BAD_REQUEST, code,
+                    "ChatGPT could not process the request");
         };
     }
 }

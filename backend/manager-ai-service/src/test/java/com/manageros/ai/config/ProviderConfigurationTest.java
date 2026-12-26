@@ -9,7 +9,7 @@ import org.springframework.mock.env.MockEnvironment;
 class ProviderConfigurationTest {
 
     private static AiServiceProperties props(boolean allowSimulated) {
-        return new AiServiceProperties("x".repeat(40), null, "deterministic", "none", allowSimulated, 0, null, null);
+        return new AiServiceProperties("x".repeat(40), null, "deterministic", "none", allowSimulated, 0, null, null, null);
     }
 
     @Test
@@ -29,9 +29,9 @@ class ProviderConfigurationTest {
 
     @Test
     void rejectsWeakSecretAndUnknownProvider() {
-        assertThatThrownBy(() -> new AiServiceProperties("short", null, null, null, false, 0, null, null))
+        assertThatThrownBy(() -> new AiServiceProperties("short", null, null, null, false, 0, null, null, null))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new AiServiceProperties("x".repeat(40), null, "gemini", null, false, 0, null, null))
+        assertThatThrownBy(() -> new AiServiceProperties("x".repeat(40), null, "gemini", null, false, 0, null, null, null))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

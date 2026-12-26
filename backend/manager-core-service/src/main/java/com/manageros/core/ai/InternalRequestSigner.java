@@ -16,12 +16,27 @@ public final class InternalRequestSigner {
 
     public static final String TIMESTAMP_HEADER = "X-ManagerOS-Timestamp";
     public static final String SIGNATURE_HEADER = "X-ManagerOS-Signature";
+    public static final String SUBSCRIPTION_TOKEN_HEADER = "X-ManagerOS-Subscription-Token";
+    public static final String SUBSCRIPTION_MODEL_HEADER = "X-ManagerOS-Subscription-Model";
 
     private InternalRequestSigner() {
     }
 
     public static String sign(String secret, long epochSeconds, String method, String path, byte[] body) {
+        return sign(secret, epochSeconds, method, path, body, null, null);
+    }
+
+    /**
+     * Also covers the manager's ChatGPT plan token and model when present, so neither can be swapped between
+     * requests (or users) in transit.
+     */
+    public static String sign(String secret, long epochSeconds, String method, String path, byte[] body,
+                              String subscriptionToken, String subscriptionModel) {
         String canonical = epochSeconds + "\n" + method.toUpperCase() + "\n" + path + "\n" + Hashing.sha256Hex(body);
+        if (subscriptionToken != null) {
+            canonical += "\nsub:" + Hashing.sha256Hex(subscriptionToken.getBytes(StandardCharsets.UTF_8)) + "\n"
+                    + (subscriptionModel == null ? "" : subscriptionModel);
+        }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
